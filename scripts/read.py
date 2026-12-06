@@ -264,6 +264,53 @@ def build_calc(doc: dict) -> dict:
         "interest_cover": round(ebit / fin_exp, 2) if fin_exp else None,  # 已获利息倍数=EBIT/财务费用
         "_note": "CCC/ROIC/扣非ROE 为简化口径,与同花顺综合能力表存在加权/平均余额口径差",
     }
+
+    # ── 增长潜力五引擎(v1.3,将来时;全部由已拉8期数据自算,零额外调用) ──
+    ph_t = phase_typing(capex_r, inc_a)  # 提前算分型:排雷引擎的应收维度联动它
+    # ① 订单引擎: 合同负债近4季序列(时间正序)+环比,连续≥2季净增=亮
+    cl_seq = [round(r["contract_liab"], 2) for r in bal[:4][::-1] if r.get("contract_liab") is not None]
+    cl_deltas = [round(cl_seq[i] - cl_seq[i - 1], 2) for i in range(1, len(cl_seq))]
+    e_order = len(cl_deltas) >= 2 and all(d > 0 for d in cl_deltas[-2:]) and cl_seq[-1] >= 0.5
+    # ② 产能引擎: 产能弹性=(固定+在建)/固定 = 隐含产能倍数, >1.5×=亮
+    fa_v, cip_v = b0.get("fixed_asset"), b0.get("cip")
+    cap_mult = round((fa_v + cip_v) / fa_v, 2) if fa_v and cip_v is not None else None
+    e_capacity = (cap_mult or 0) > 1.5
+    # ③ 盈利引擎: 毛利率3季连升 + 营收增速加速度(Q3同比−Q2同比), 低基数标注
+    gm_now = [g["gm_pct"] for g in gm_series(inc_q)]  # 倒序: 最新在前
+    gm_up = len(gm_now) >= 3 and (gm_now[0] or 0) > (gm_now[1] or 0) > (gm_now[2] or 0)
+    rev4y = yoy_series(inc_q, "revenue", 3)
+    accel = None
+    low_base = False
+    if len(rev4y) >= 2 and rev4y[0]["yoy_pct"] is not None and rev4y[1]["yoy_pct"] is not None:
+        accel = round(rev4y[0]["yoy_pct"] - rev4y[1]["yoy_pct"], 1)
+        # 低基数判定: 去年同期单季营收<10亿 或 归母<1亿(增速数字不可比,只标不加)
+        py_q = inc_q.get("2025Q3") or {}
+        if (py_q.get("revenue") or 99) < 10 or (py_q.get("parent_netprofit") or 99) < 1:
+            low_base = True
+    e_profit = gm_up and (accel is None or accel > -20)
+    # ④ 弹药引擎: 三源任一可持续(造血=资本开支/经营净额<1 / 定增近2年有 / 现金够烧3年)
+    fcf_seq = [round((q.get("operate_cash_net") or 0) - (q.get("capex_cash") or 0), 2)
+               for lb in sorted(cf_q.keys(), reverse=True)[:4] for q in [cf_q[lb]]]
+    cash_years = round((b0.get("monetary_funds") or 0) / max(sum(y["value"] or 0 for y in yoy_series(cf_q, "capex_cash")) / 4, 0.01), 1) if yoy_series(cf_q, "capex_cash") else None
+    e_ammo = (capex_r is not None and capex_r < 1) or bool(placement_detect(bal)) or (cash_years or 0) > 3
+    # ⑤ 排雷引擎: 净现比≥0.5 且 应收维度联动分型(垫资续命期=灭;投入期容忍应收<15%营收)
+    to_rec = (inc_a.get("asset_side_top") or {}).get("accounts_rece")
+    if to_rec is None or to_rec < 10:
+        recv_ok = True
+    elif ph_t.get("phase") == "垫资续命期(钱→应收)":
+        recv_ok = False
+    else:
+        recv_ok = to_rec < 0.15 * (ttm_rev or 1)
+    e_clean = (npc_r is not None and npc_r >= 0.5) and recv_ok
+    engines = {
+        "order": {"lit": e_order, "cl_seq": cl_seq, "cl_deltas": cl_deltas},
+        "capacity": {"lit": e_capacity, "capacity_multiple": cap_mult},
+        "profit": {"lit": e_profit, "gm_up": gm_up, "accel_ppt": accel, "low_base": low_base},
+        "ammo": {"lit": e_ammo, "capex_vs_ocf": capex_r, "cash_years": cash_years,
+                 "placement_recent": bool(placement_detect(bal))},
+        "clean": {"lit": e_clean, "npc": npc_r, "to_receivable": to_rec},
+    }
+    engines["lit_count"] = sum(1 for k in ("order","capacity","profit","ammo","clean") if engines[k]["lit"])
     return {
         "meta": doc["meta"],
         "latest": {
@@ -297,9 +344,10 @@ def build_calc(doc: dict) -> dict:
             "placement_events": placement_detect(bal),
         },
         "advanced": advanced,
+        "engines": engines,
         "stress_decompress": stress_decompress(
             bal, npc_r, latest_cf.get("operate_cash_net"), inc_a),
-        "phase": phase_typing(capex_r, inc_a),
+        "phase": ph_t,
         "snapshot_3p": {  # 资产负债表三时点快照(最新/上季/最老期)
             f["period"] if f.get("period") else f"t{i}": {
                 k: f.get(k) for k in SNAPSHOT_FIELDS
@@ -391,6 +439,23 @@ def card_markdown(c: dict) -> str:
                   f"**CCC {fmt(ccc_v,'天',1)}**(简化口径,看正负方向) {ccc_tag}",
                   f"  自由现金流 {fmt(a.get('fcf_yi'))} | 已获利息倍数 {fmt(a.get('interest_cover'),'×',2)}"
                   f"(FCF 投入期为负=常态,看收敛;利息倍数>3 安全)", ""]
+
+    # ── 六、增长潜力引擎(将来时, v1.3) ──
+    eng = c.get("engines") or {}
+    if eng:
+        def lit(k): return "✅" if eng.get(k, {}).get("lit") else "—"
+        eo, ec, ep, ea, el = eng.get("order", {}), eng.get("capacity", {}), eng.get("profit", {}), eng.get("ammo", {}), eng.get("clean", {})
+        lb = " ⚠低基数(去年同期营收<10亿/归母<1亿,加速度不可比)" if ep.get("low_base") else ""
+        lines += ["## 六、增长潜力引擎(将来时:财报里的未来信号)", "",
+            f"① 订单引擎{lit('order')}: 合同负债4季 {'→'.join(f'{v:g}' for v in eo.get('cl_seq', [])) or '--'}亿"
+            f"(环比 {'→'.join(f'{d:+g}' for d in eo.get('cl_deltas', [])) or '--'}) — 未来1-3年收入能见度",
+            f"② 产能引擎{lit('capacity')}: 产能弹性 **{fmt(ec.get('capacity_multiple'), '×', 2)}**((固定+在建)/固定=隐含产能倍数) — 未来2年收入天花板",
+            f"③ 盈利引擎{lit('profit')}: 毛利率3季连升 {'是' if ep.get('gm_up') else '否'} | 营收加速度 **{fmt(ep.get('accel_ppt'), 'pct', 1)}**{lb} — 未来2-4季盈利斜率",
+            f"④ 弹药引擎{lit('ammo')}: 资本开支/经营净额 {fmt(ea.get('capex_vs_ocf'), '×', 2)} | 现金可烧 {fmt(ea.get('cash_years'), '年', 1)}"
+            f" | 近2年定增 {'有' if ea.get('placement_recent') else '无'} — 扩张续航",
+            f"⑤ 排雷引擎{lit('clean')}: 净现比 {fmt(el.get('npc'), '', 2)} | 应收增量 {fmt(el.get('to_receivable'))} — 前四引擎的折扣系数(一票否决)",
+            f"**→ 引擎点亮 {eng.get('lit_count', 0)}/5**" + ("(全亮=增长潜力证据齐备)" if eng.get("lit_count") == 5 else "(3-4=证据中等)" if eng.get("lit_count", 0) >= 3 else "(<3=证据不足)") + " | 第四问:未来会更大吗——Claude 按验收点判读(投入期看转固后毛利率+接单,收获期看增速持续性)",
+            ""]
 
     t = c["techniques"]
     if t["placement_events"]:
