@@ -22,6 +22,8 @@ SNAPSHOT_FIELDS = [
     "share_capital", "total_assets", "total_liabilities", "parent_equity",
     "total_current_assets", "total_current_liab", "goodwill",
 ]
+# 现金流量表内的时点行(期末=本期报告原值,期初=上季末)——v2.2 起永不差分
+CCE_SNAPSHOT_KEYS = {"begin_cce", "end_cce"}
 
 
 def q_label(period: str) -> str:
@@ -146,6 +148,8 @@ def incremental_analysis(bal_rows: list) -> dict:
         "from_period": old["period"], "to_period": new["period"],
         "delta_assets": d_assets, "delta_liabilities": d_liab, "delta_equity": d_equity,
         "asset_side_top": top(asset_side), "liab_side_top": top(liab_side),
+        # v2.2:全量增量两侧(分型/排雷引擎用;top6截断曾把小应收截成"0.00/--"伪值)
+        "asset_side": asset_side, "liab_side": liab_side,
         "equity_side": {"利润与储备": sub(new.get("unassign_profit"), old.get("unassign_profit")),
                         "资本公积": sub(new.get("capital_reserve"), old.get("capital_reserve")),
                         "股本": sub(new.get("share_capital"), old.get("share_capital"))},
@@ -200,8 +204,9 @@ def stress_decompress(bal: list, npc_ratio, operate_net, incremental: dict) -> d
 
 
 def phase_typing(capex_vs_ocf, incremental: dict) -> dict:
-    """投入期/收获期分型:资本开支/经营净额 × 钱去哪了(增量资产:产能 vs 应收)。"""
-    a = incremental.get("asset_side_top") or {}
+    """投入期/收获期分型:资本开支/经营净额 × 钱去哪了(增量资产:产能 vs 应收)。
+    v2.2:取全量增量侧(asset_side),不再用 top6 截断版——小应收被截断会伪装成 0.00。"""
+    a = incremental.get("asset_side") or incremental.get("asset_side_top") or {}
     to_capacity = round((a.get("cip") or 0) + (a.get("fixed_asset") or 0), 2)
     to_rece = round((a.get("accounts_rece") or 0), 2)
     if capex_vs_ocf is not None and capex_vs_ocf > 1:
@@ -286,7 +291,8 @@ def build_calc(doc: dict) -> dict:
     cash_years = round((b0.get("monetary_funds") or 0) / max(sum(y["value"] or 0 for y in yoy_series(cf_q, "capex_cash")) / 4, 0.01), 1) if yoy_series(cf_q, "capex_cash") else None
     e_ammo = (capex_r is not None and capex_r < 1) or bool(placement_detect(bal)) or (cash_years or 0) > 3
     # ⑤ 排雷引擎: 净现比≥0.5 且 应收维度联动分型(垫资续命期=灭;投入期容忍应收<15%营收)
-    to_rec = (inc_a.get("asset_side_top") or {}).get("accounts_rece")
+    # v2.2:应收增量取全量 asset_side(top6 截断版会把小应收变成 None→显示"--")
+    to_rec = (inc_a.get("asset_side") or inc_a.get("asset_side_top") or {}).get("accounts_rece")
     if to_rec is None or to_rec < 10:
         recv_ok = True
     elif ph_t.get("phase") == "垫资续命期(钱→应收)":
@@ -294,12 +300,14 @@ def build_calc(doc: dict) -> dict:
     else:
         recv_ok = to_rec < 0.15 * (ttm_rev or 1)
     e_clean = (npc_r is not None and npc_r >= 0.5) and recv_ok
+    _placements = placement_detect(bal)
     engines = {
         "order": {"lit": e_order, "cl_seq": cl_seq, "cl_deltas": cl_deltas},
         "capacity": {"lit": e_capacity, "capacity_multiple": cap_mult},
         "profit": {"lit": e_profit, "gm_up": gm_up, "accel_ppt": accel, "low_base": low_base},
         "ammo": {"lit": e_ammo, "capex_vs_ocf": capex_r, "cash_years": cash_years,
-                 "placement_recent": bool(placement_detect(bal))},
+                 "placement_recent": bool(_placements),
+                 "placement_events": _placements},  # v2.2:定增证据上卡(点亮归因)
         "clean": {"lit": e_clean, "npc": npc_r, "to_receivable": to_rec},
     }
     engines["lit_count"] = sum(1 for k in ("order", "capacity", "profit", "ammo", "clean") if engines[k]["lit"])
@@ -386,15 +394,22 @@ def prev_qlabel(qlabel: str) -> str:
 
 
 def _yoy(cur, prev):
-    return ratio(sub(cur, prev), abs(prev), pct=True) if cur is not None and prev not in (None, 0) else None
+    """同比/环比helper。|基期|<0.01亿(百万级)视为噪声基数:算出的百分比是天文数字
+    (实测+9934150.0%),抑制为 None 显示"--"(2026-12-29 v2.2)。"""
+    if cur is None or prev is None or abs(prev) < 0.01:
+        return None
+    return ratio(sub(cur, prev), abs(prev), pct=True)
 
 
 def build_matrix(doc: dict, n_quarters: int = 4) -> dict:
     """A层:原始科目×季度矩阵。行 schema:
     {key, name, unit, direction, values[n], yoy[n], qoq[n]}
-    利润/现金流量表=累计差分成单季;资产负债表=时点数(同比=vs 去年同季末,环比=vs 上季末)。"""
+    利润/现金流量表=累计差分成单季;资产负债表=时点数(同比=vs 去年同季末,环比=vs 上季末)。
+    例外(v2.2):期初/期末现金及等价物为时点行,永不差分;现金附注科目不入原始矩阵(半年频,归v21组)。"""
+    note_keys = {k for k, _ in NOTE_FIELDS}
     inc_fields = [f for f in MAPPING["income"]["fields"] if f not in EPS_KEYS]
-    cf_fields = [f for f in MAPPING["cashflow"]["fields"] if f not in EPS_KEYS]
+    cf_fields = [f for f in MAPPING["cashflow"]["fields"]
+                 if f not in EPS_KEYS and f not in note_keys and f not in CCE_SNAPSHOT_KEYS]
     inc_q = diff_single_quarters(doc.get("income", []), inc_fields)
     cf_q = diff_single_quarters(doc.get("cashflow", []), cf_fields)
     qlabels = sorted(inc_q.keys(), reverse=True)[:n_quarters]
@@ -420,11 +435,41 @@ def build_matrix(doc: dict, n_quarters: int = 4) -> dict:
         return {"key": key, "name": CN_NAMES.get(key, key), "unit": "亿",
                 "direction": DIRECTION.get(key, 0), "values": vals, "yoy": yoy, "qoq": qoq}
 
+    def cce_row(key):
+        """期初/期末现金及等价物=时点行(v2.2 修复:此前误按流量差分,期末现金被显示成单季净增量,
+        与资产负债表货币资金打架)。期末=本期报告原值;期初=上季末现金,上季报告不在窗口时退回
+        本期报告 BEGIN_CCE(如 Q1 的年初)。恒等式 期末=期初+净增加额 逐季成立。"""
+        cf_idx = {r["period"]: r for r in doc.get("cashflow", []) if r.get("period")}
+
+        def end_of(lb):
+            return (cf_idx.get(period_of(lb)) or {}).get("end_cce")
+
+        def begin_of(lb):
+            v = end_of(prev_qlabel(lb))
+            return v if v is not None else (cf_idx.get(period_of(lb)) or {}).get("begin_cce")
+
+        vals, yoy, qoq = [], [], []
+        for lb in qlabels:
+            cur = end_of(lb) if key == "end_cce" else begin_of(lb)
+            prev_same = (end_of if key == "end_cce" else begin_of)(f"{int(lb[:4]) - 1}Q{lb[-1]}")
+            prev_q = (end_of if key == "end_cce" else begin_of)(prev_qlabel(lb))
+            vals.append(cur)
+            yoy.append(_yoy(cur, prev_same))
+            qoq.append(_yoy(cur, prev_q))
+        return {"key": key, "name": CN_NAMES.get(key, key), "unit": "亿",
+                "direction": DIRECTION.get(key, 0), "values": vals, "yoy": yoy, "qoq": qoq}
+
+    cf_rows = ([cce_row(k) for k in ("end_cce", "begin_cce")]
+               + [flow_row(k, cf_q) for k in cf_fields])
+    cf_order = {k: i for i, k in enumerate(
+        [f for f in MAPPING["cashflow"]["fields"] if f in CCE_SNAPSHOT_KEYS or f in cf_fields])}
+    cf_rows.sort(key=lambda r: cf_order.get(r["key"], 99))
+
     return {
         "quarters": qlabels,
         "income": [flow_row(k, inc_q) for k in inc_fields],
         "balance": [snapshot_row(k) for k in MAPPING["balance"]["fields"]],
-        "cashflow": [flow_row(k, cf_q) for k in cf_fields],
+        "cashflow": cf_rows,
     }
 
 
@@ -728,7 +773,8 @@ def liquidation(bal_row: dict, total_shares: float = None, scale: float = 1.0, d
 def build_valuation(doc: dict) -> dict:
     """C层:估值四法 × 三档。周期警示=近4季经营净额变异系数>0.8(强周期 FCF 基数失真,DCF仅供参考)。"""
     inc_fields = [f for f in MAPPING["income"]["fields"] if f not in EPS_KEYS]
-    cf_fields = [f for f in MAPPING["cashflow"]["fields"] if f not in EPS_KEYS]
+    _nk = {k for k, _ in NOTE_FIELDS}
+    cf_fields = [f for f in MAPPING["cashflow"]["fields"] if f not in EPS_KEYS and f not in _nk]
     inc_q = diff_single_quarters(doc.get("income", []), inc_fields)
     cf_q = diff_single_quarters(doc.get("cashflow", []), cf_fields)
     qlabels = sorted(inc_q.keys(), reverse=True)
@@ -984,12 +1030,29 @@ def build_v21(doc: dict, matrix: dict) -> dict:
     ]
 
     # ── 现金附注(半年频, 累计口径) + EBITDA ──
+    # v2.2 源端同值回填防护:东财曾把合并行"固定资产折旧、油气折耗、生产性生物资产折旧"的值
+    # 同时回填进 FA_IR_DEPR 与 OILGAS_BIOLOGY_DEPR(恒力重工 2026 中报实测逐期同值),
+    # 直接求和会重复计入折旧、EBITDA 虚高。三条折旧行 4 期序列完全相同 → 只保留首条,其余置"--"。
+    def _seq_of(k):
+        return tuple(round(cf[i][k], 6) if isinstance(cf[i].get(k), (int, float)) else None for i in range(4))
+    _seen_seqs, depr_dup = [], set()
+    for _k in ("fa_depr", "ir_depr", "oilgas_depr"):
+        _s = _seq_of(_k)
+        if not any(v is not None for v in _s):
+            continue
+        if _s in _seen_seqs:
+            depr_dup.add(_k)
+        else:
+            _seen_seqs.append(_s)
     note_rows = []
     for key, name in NOTE_FIELDS:
+        if key in depr_dup:
+            note_rows.append(row(key, f"{name}(附注·源端同值重复,已剔除)", "亿", [None] * 4))
+            continue
         vals = [_r2(cf[i].get(key)) if isinstance(cf[i].get(key), (int, float)) else (round(cf[i][key] / 1e8, 2) if cf[i].get(key) and abs(cf[i][key]) > 1e6 else cf[i].get(key)) for i in range(4)]
         note_rows.append(row(key, f"{name}(附注)", "亿", vals))
     def da_total(i):
-        parts = [cf[i].get(k) for k in ("fa_depr", "ir_depr", "oilgas_depr", "ia_amortize", "lpe_amortize", "useright_amortize")]
+        parts = [cf[i].get(k) for k in ("fa_depr", "ir_depr", "oilgas_depr", "ia_amortize", "lpe_amortize", "useright_amortize") if k not in depr_dup]
         return round(sum(p for p in parts if p is not None), 2) if any(p is not None for p in parts) else None
     da = [da_total(i) for i in range(4)]
     eb = [ebit(i) for i in range(4)]

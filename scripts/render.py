@@ -21,13 +21,13 @@ h2 .sub{font-weight:normal;font-size:12px;color:#86909c}
 .headrow{display:flex;flex-wrap:wrap;gap:18px;align-items:baseline;margin:6px 0 2px}
 .kpi{background:#f7f8fa;border-radius:8px;padding:6px 14px;font-size:13px}
 .kpi b{font-size:16px}
-.red{color:#e02e2e} .green{color:#0a8f4e} .gray{color:#86909c}
+.red{color:#e02e2e} .green{color:#0a8f4e} .gray{color:#86909c} .warn{color:#ad6800}
 /* Tab */
 .tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
 .tab{padding:5px 14px;border-radius:6px;cursor:pointer;background:#f2f3f5;color:#4e5969;font-size:13px}
 .tab.on{background:#1651bb;color:#fff}
-/* 表格 */
-table{border-collapse:collapse;width:100%;font-size:13px}
+/* 表格:border-collapse:collapse 会让 Chrome 下 sticky 表头丢边框,改 separate+零间距(渲染不变) */
+table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px}
 th,td{padding:4px 6px;text-align:right;border-bottom:1px solid #f0f1f3;white-space:nowrap}
 th:first-child,td:first-child{text-align:left}
 th{color:#4e5969;font-weight:600;background:#fafbfc;position:sticky;top:0}
@@ -256,17 +256,19 @@ def render_html(report: dict) -> str:
 
     # ── 页头 ──
     pe = inp.get("pe_ttm_calc") or q.get("pe_ttm")
+    gen = (m.get("generated_at") or "").replace("T", " ")[:16]  # 2026-12-29T20:36:10 → 2026-12-29 20:36
     qwarn = ('<div class="warnbar">⚠ 行情取数失败(push2/腾讯均不可达):现价/市值/PE/PB 缺失,估值对照不可用;'
              '财报数据完整,可稍后重跑 report.py 刷新行情</div>' if not q.get("price") else "")
+    fcf_cls = "warn" if (inp.get("ttm_fcf") is not None and inp["ttm_fcf"] < 0) else ""
     head = f"""<h1>{m['name']}({m['code']}) · 三张表速读</h1>
-<div class="muted">最新报告期 <b>{m['latest_period']} {m.get('latest_report_type','')}</b>(披露 {m.get('notice_date','--')}) · 单位:亿元(每股指标为元) · 数据:东方财富F10/push2 · 生成 {m.get('generated_at','')}</div>
+<div class="muted">最新报告期 <b>{m['latest_period']} {m.get('latest_report_type','')}</b>(披露 {m.get('notice_date','--')}) · 单位:亿元(每股指标为元) · 数据:东方财富F10/push2 · 生成 {gen}</div>
 <div class="headrow">
 <span class="kpi">现价 <b class="red">{_f(q.get('price'))}</b></span>
 <span class="kpi">总市值 <b>{_fmt_big(inp.get('market_cap'))}</b></span>
 <span class="kpi">PE(TTM) <b>{_f(pe,1)}</b></span>
 <span class="kpi">PB <b>{_f(q.get('pb'),1)}</b></span>
 <span class="kpi">TTM归母 <b>{_fmt_big(inp.get('ttm_parent'))}</b></span>
-<span class="kpi">TTM自由现金流 <b>{_fmt_big(inp.get('ttm_fcf'))}</b></span>
+<span class="kpi">TTM自由现金流 <b class="{fcf_cls}">{_fmt_big(inp.get('ttm_fcf'))}</b></span>
 </div>{qwarn}"""
 
     # ── ① 当季详读 Tab ──
@@ -275,7 +277,7 @@ def render_html(report: dict) -> str:
     panes = (_detail_tab(mx["income"], "inc")
              + _detail_tab(mx["balance"], "bal")
              + _detail_tab(mx["cashflow"], "cf"))
-    sec1 = f"""<div class="card"><h2>① 当季详读 <span class="sub">单季口径(资产负债表为时点数) · 点任一格子看4季走势</span></h2>
+    sec1 = f"""<div class="card"><h2>① 当季详读 <span class="sub">单季口径(资产负债表为时点数) · 格内小字=环比(资产负债表为对上季末) · <b style="color:#e02e2e">红=改善</b> <b style="color:#0a8f4e">绿=恶化</b>(A股惯例) · 点格子下钻4季走势</span></h2>
 <div class="tabs">{tabs}</div><div id="panes">{panes}</div></div>"""
 
     # ── ② 体检卡(现有框架) ──
@@ -326,7 +328,7 @@ def render_html(report: dict) -> str:
     step5 = "✅" if eng.get("order", {}).get("lit") else "—"
     steps = f"""<table class="steps">
 <tr><td>{step1} ① 赚钱吗</td><td>最新单季归母 <b>{_f(qo.get('value'))}</b> 环比 <b class="{'red' if (qo.get('qoq_pct') or 0)>0 else 'green'}">{_yoy_html(qo.get('qoq_pct'), '亿')}</b></td></tr>
-<tr><td>{step2} ② 真钱吗</td><td>净现比 <b>{_f(npc)}</b> | 收现比 <b>{_f(cr)}</b></td></tr>
+<tr><td>{step2} ② 真钱吗</td><td>净现比(累计) <b>{_f(npc)}</b> | 收现比(累计) <b>{_f(cr)}</b></td></tr>
 <tr><td>{step3} ③ 会死吗</td><td>现金 <b>{_f(bv('monetary_funds'))}</b> vs 短债 <b>{_f((hh or {}).get('short_debt'))}</b> → 覆盖 <b>{_f(cover)}×</b> {tag3}</td></tr>
 <tr><td>{step4} ④ 藏雷吗</td><td>应收 <b>{_f(bv('accounts_rece'))}</b>(增速 {_yoy_html(ar_yoy, '亿') or '--'} vs 营收 {_yoy_html(rev_yoy, '亿') or '--'}) 存货 <b>{_f(bv('inventory'))}</b> 商誉 <b>{_f(bv('goodwill')) if bv('goodwill') is not None else '无'}</b></td></tr>
 <tr><td>{step5} ⑤ 前瞻</td><td>合同负债 <b>{_f(bv('contract_liab'))}</b> 在建/固定 <b>{_f((hh or {}).get('cip_to_fixed_pct'),1)}%</b></td></tr>
@@ -344,16 +346,27 @@ def render_html(report: dict) -> str:
 
     eo, ec_, ep, ea, el = (eng.get("order", {}), eng.get("capacity", {}), eng.get("profit", {}),
                            eng.get("ammo", {}), eng.get("clean", {}))
-    eng_html = f"""<table>
+    # v2.2:弹药引擎点亮归因——造血/定增/现金三源哪源点亮必须可读(定增取最新事件,列表按新→旧)
+    pev = (ea.get("placement_events") or [{}])[0]
+    ammo_src = []
+    if (ea.get("capex_vs_ocf") is not None and ea.get("capex_vs_ocf") < 1):
+        ammo_src.append("造血")
+    if pev.get("raise_yi"):
+        ammo_src.append(f"定增{pev['raise_yi']:g}亿@{pev.get('issue_price', 0):g}元")
+    if (ea.get("cash_years") or 0) > 3:
+        ammo_src.append(f"现金{ea.get('cash_years'):g}年")
+    ammo_html = " | ".join([f"资本开支/经营净额 {_f(ea.get('capex_vs_ocf'))}×", f"现金可烧 {_f(ea.get('cash_years'),1)}年"]
+                           + ([f"点亮源:{'/'.join(ammo_src)}"] if ammo_src else []))
+    eng_html = f"""<table class="steps"><!-- steps:内容格允许换行(引擎④带定增归因后为最长行,窄屏nowrap会溢出) -->
 <tr><td>{lit('order')} ①订单</td><td>合同负债4季 {'→'.join(f'{v:g}' for v in eo.get('cl_seq', [])) or '--'}亿</td></tr>
 <tr><td>{lit('capacity')} ②产能</td><td>产能弹性 {_f(ec_.get('capacity_multiple'))}×</td></tr>
 <tr><td>{lit('profit')} ③盈利</td><td>毛利率3季连升 {'✅' if ep.get('gm_up') else '—'} | 加速度 {_f(ep.get('accel_ppt'),1)}pct{' ⚠低基数' if ep.get('low_base') else ''}</td></tr>
-<tr><td>{lit('ammo')} ④弹药</td><td>资本开支/经营净额 {_f(ea.get('capex_vs_ocf'))}× | 现金可烧 {_f(ea.get('cash_years'),1)}年</td></tr>
-<tr><td>{lit('clean')} ⑤排雷</td><td>净现比 {_f(el.get('npc'))} | 应收增量 {_f(el.get('to_receivable'))}</td></tr>
+<tr><td>{lit('ammo')} ④弹药</td><td>{ammo_html}</td></tr>
+<tr><td>{lit('clean')} ⑤排雷</td><td>净现比(累计) {_f(el.get('npc'))} | 应收增量 {_f(el.get('to_receivable'))}</td></tr>
 </table><p><b>引擎点亮 {eng.get('lit_count',0)}/5</b></p>"""
     adv = hc.get("advanced") or {}
     adv_html = f"""<p class="muted">进阶:扣非ROE {_f(adv.get('deduct_roe_simple_pct'),1)}% | ROIC {_f(adv.get('roic_pct'),1)}% |
-CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))} | 利息倍数 {_f(adv.get('interest_cover'))}×</p>""" if adv else ""
+CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))} | 利息倍数(累计) {_f(adv.get('interest_cover'))}×</p>""" if adv else ""
     sec2 = f"""<div class="card"><h2>③ 体检卡 <span class="sub">五步动线 + 难看解压 + 增长五引擎</span></h2>
 {sd_html}{steps}{ph_html}{eng_html}{adv_html}</div>"""
 
@@ -471,7 +484,7 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
             tbl = _matrix_table(rows, qs)          # 中组(5-8项):单表放入网格单元
         cls = "" if (trans or len(rows) <= 8) else ' class="big"'
         note_html = f'<div class="muted" style="padding:2px 8px">⚠ {note}</div>' if note else ""
-        cnt_html = (f'<span class="cnt"><b class="red">↑{imp}</b>/<b class="green">↓{wor}</b></span>'
+        cnt_html = (f'<span class="cnt">最新季 <b class="red">↑{imp}</b>/<b class="green">↓{wor}</b></span>'
                     if imp + wor else "")
         secs.append(f'<details open{cls}><summary>{name}({len(rows)}项) {cnt_html}</summary>'
                     f'<div class="muted" style="padding:2px 8px">红=改善 绿=恶化(A股惯例,环比口径) 深浅=幅度{hint}</div>{note_html}'
@@ -479,7 +492,7 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
     sec4 = f"""<div class="card"><h2>② 财务指标(近{len(qs)}季) <span class="sub">{" / ".join(qs)} · 红改善/绿恶化 · 点格子下钻走势与形态</span></h2><div class="mgrid">{''.join(secs)}</div></div>"""
 
     # ── ⑤ 页脚 ──
-    foot = f"""<footer>数据来源:东方财富 F10(三大报表全科目) + push2 行情 | 生成于 {m.get('generated_at','')} |
+    foot = f"""<footer>数据来源:东方财富 F10(三大报表全科目) + push2 行情 | 生成于 {gen} |
 简化口径:ROE/周转/ROIC 与同花顺存在加权差异;股本按面值1元近似 | <b>非投资建议</b></footer>"""
 
     # ── JS ──
@@ -489,7 +502,8 @@ const D=JSON.parse(document.getElementById('DATA').textContent);
 function sw(el,i){document.querySelectorAll('.tab').forEach(t=>t.classList.remove('on'));el.classList.add('on');
 document.querySelectorAll('.tabpane').forEach((p,j)=>p.style.display=j===i?'':'none');}
 document.querySelectorAll('.tabpane').forEach((p,j)=>p.style.display=j===0?'':'none');
-function findRow(key){for(const g of [D.derived,D.raw_matrix,D.v21]){for(const k in g){const r=(g[k]||[]).find? (g[k]||[]).find(x=>x.key===key):null;if(r)return r;}}
+/* v2.2:findRow 搜索顺序 derived→v21→raw(附注类真值在v21半年频组,raw里是差分残骸) */
+function findRow(key){for(const g of [D.derived,D.v21,D.raw_matrix]){for(const k in g){const r=(g[k]||[]).find? (g[k]||[]).find(x=>x.key===key):null;if(r)return r;}}
 for(const r of (D.shoubashou||[]))if(r.key===key)return r;return null;}
 function autoAttribution(v){const s=v.filter(x=>x!==null&&x!==undefined);if(s.length<3)return '数据不足';
 const d=s.slice(1).map((x,i)=>x-s[i]);const up=d.filter(x=>x>0).length;
@@ -501,7 +515,7 @@ const qs=D.quarters.slice().reverse(),vs=r.values.slice().reverse();
 document.getElementById('m-title').textContent=r.name+' ('+r.unit+')';
 const tbl=document.getElementById('m-tbl');tbl.innerHTML='<tr><th>季度</th><th>值</th><th>同比</th><th>环比</th></tr>'+
 qs.map((q,i)=>{let y=r.yoy?[...(r.yoy)].reverse()[i]:null,p=r.qoq?[...(r.qoq)].reverse()[i]:null;
-if(p===null||p===undefined){const a=vs[i],b=vs[i-1];if(a!=null&&b!=null)p=(r.unit==='%'?a-b:((a>0&&b>0)?(a/b-1)*100:null));}
+if(p===null||p===undefined){const a=vs[i],b=vs[i-1];if(a!=null&&b!=null)p=(r.unit==='%'?a-b:((a>0&&b>=0.01)?(a/b-1)*100:null));}
 const fm=x=>x===null||x===undefined?'--':(r.unit==='%'?x.toFixed(1)+'%':x.toFixed(2));
 return '<tr><td>'+q+'</td><td>'+fm(vs[i])+'</td><td>'+(y===null||y===undefined?'--':(r.unit==='%'?(y>0?'+':'')+y.toFixed(1)+'pct':(y>0?'+':'')+y.toFixed(1)+'%'))+'</td><td>'+(p===null||p===undefined?'--':(p>0?'+':'')+p.toFixed(1)+'%')+'</td></tr>';}).join('');
 document.getElementById('m-attr').textContent='形态: '+autoAttribution(vs)+(r.verdict_hint?(' | '+r.verdict_hint):'');
@@ -510,7 +524,7 @@ if(CUR.chart)CUR.chart.dispose();
 CUR.chart=echarts.init(document.getElementById('chart'));
 /* 数值=柱,变化率=折线(右轴):环比口径,与矩阵格子小字同口径;qoq缺失由values现算再reverse对齐 */
 let ys=(r.qoq||[]).slice().reverse(),yname='环比';
-if(!ys.some(x=>x!==null&&x!==undefined)){ys=r.values.map((v,i)=>v==null||r.values[i+1]==null?null:(r.unit==='%'?v-r.values[i+1]:(v>0&&r.values[i+1]>0?(v/r.values[i+1]-1)*100:null)));ys.reverse();}
+if(!ys.some(x=>x!==null&&x!==undefined)){ys=r.values.map((v,i)=>v==null||r.values[i+1]==null?null:(r.unit==='%'?v-r.values[i+1]:(v>0&&r.values[i+1]>=0.01?(v/r.values[i+1]-1)*100:null)));ys.reverse();}
 const hasY=ys.some(x=>x!==null&&x!==undefined);
 const series=[{type:'bar',name:'数值',data:vs,itemStyle:{color:'#1651bb'},barMaxWidth:30}];
 const yAx=[{type:'value',scale:true}];
@@ -532,7 +546,9 @@ for(const[k,d]of Object.entries(P.liq_discount||{})){const v=b[k];if(v==null)con
 const eff=Math.max(0,Math.min(1,d*scale));gross+=v*eff;}
 /* 清算=变现−总负债(《手把手》口径) */
 return{gross:gross,val:gross-(b.total_liabilities||0)};}
-function setTier(t,btn){const p=DP[t];document.getElementById('v_r').value=p.r*100;
+/* v2.2:档位联动 g₁(后端 DEFAULT_PARAMS 分档 5%/15%/25%,此前前端恒用中性档,前后端不同公式) */
+let TIER='neutral';
+function setTier(t,btn){TIER=t;const p=DP[t];document.getElementById('v_r').value=p.r*100;
 document.getElementById('v_g2').value=p.g2*100;document.getElementById('v_pe').value=p.target_pe;
 document.getElementById('v_liq').value=Math.round(p.liq_scale*100);recalcValuation();
 document.querySelectorAll('.btns .btn').forEach(b=>b.classList.remove('on'));
@@ -544,8 +560,8 @@ document.getElementById('v_g2_v').textContent=g2.toFixed(1)+'%';
 document.getElementById('v_pe_v').textContent=pe+'x';
 document.getElementById('v_liq_v').textContent=Math.round(sc*100)+'%';
 const fm=x=>x==null?'--':x.toFixed(1);
-/* DCF */
-const d=dcfJS(IN.ttm_fcf,DP.neutral.g1,5,g2,r);
+/* DCF(g₁随档位,与后端 dcf() 同参) */
+const d=dcfJS(IN.ttm_fcf,DP[TIER].g1,5,g2,r);
 if(d){const eq=d.ev-(IN.int_debt||0)+(IN.monetary_funds||0);
 document.getElementById('dcf_ev').textContent=fm(d.ev);
 document.getElementById('dcf_eq').textContent=fm(eq);

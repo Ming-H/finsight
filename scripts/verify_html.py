@@ -39,6 +39,17 @@ INJECT_STEPS = [
     ("ruler", "R.mk=document.querySelectorAll('#ruler .marker').length;R.pts=document.querySelectorAll('#ruler .pt').length;"
               "R.neg=[...document.querySelectorAll('#ruler .ptag')].some(el=>el.textContent.includes('-'))"),
     ("structure", "R.det_total=document.querySelectorAll('details').length;R.kpi=!!document.querySelector('.kpi b')"),
+    # v2.2 回归:期初/期末现金改时点口径后,恒等式 期末=期初+净增加额 逐季必须成立
+    ("cce_identity", "const g=k=>(((D.raw_matrix||{}).cashflow||[]).find(r=>r.key===k)||{}).values||[];"
+                    "const en=g('end_cce'),be=g('begin_cce'),ad=g('cce_add');R.cce_chk=0;R.cce_bad=0;"
+                    "for(let i=0;i<4;i++){if(en[i]!=null&&be[i]!=null&&ad[i]!=null){R.cce_chk++;"
+                    "if(Math.abs(en[i]-be[i]-ad[i])>0.02)R.cce_bad++;}}"),
+    # v2.2 回归:附注科目下钻必须路由到 v21 半年频组(此前命中 raw 差分残骸全'--')
+    ("note_drill", "const src=(((D.v21||{})['现金附注(半年频)']||[]).find(r=>r.key==='fa_depr'))||null;"
+                   "R.note_has=!!(src&&src.values.some(v=>v!=null));"
+                   "if(R.note_has){drill('fa_depr',1);const t=document.getElementById('m-tbl').textContent;"
+                   "R.note_dashes=(t.match(/--/g)||[]).length;R.note_ok=R.note_dashes<12;"
+                   "document.getElementById('modal').style.display='none';}else{R.note_ok=true;R.note_dashes=-1;}"),
 ]
 
 JS_TMPL = """<script>(function(){{
@@ -144,6 +155,8 @@ def verify(html_path: Path) -> int:
         ("标尺无负值点", not R.get("neg")),
         ("折叠组≥10", (R.get("det_total") or 0) >= 10),
         ("KPI有值", R.get("kpi")),
+        ("现金恒等式(期末=期初+净增)", (R.get("cce_chk") or 0) == 0 or (R.get("cce_bad") or 0) == 0),
+        ("附注下钻有值(路由修复)", bool(R.get("note_ok"))),
         ("全程零JS错误", R.get("errors") == []),
     ]
     ok = sum(1 for _, p in checks if p)
