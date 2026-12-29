@@ -89,15 +89,14 @@ def _g(lst, i):
 
 
 def _cell(row, col):
-    """矩阵格子: 值 + 同比 + 波动色块(手把手专项行长度可<4季,安全取值)"""
+    """矩阵格子: 值 + 同比 + 波动色块(手把手专项行长度可<4季,安全取值)
+    色块类并入 class 属性(曾因生成重复 class 属性被浏览器忽略,2026-12-29 修复)"""
     v, y, u, d = _g(row["values"], col), _g(row["yoy"], col), row["unit"], row["direction"]
     cls = ""
-    if y is not None and d != 0:
+    if y is not None and d != 0 and abs(y) >= 2:
         improve = (y > 0) if d == 1 else (y < 0)   # direction=1 增为改善; -1 减为改善
         mag = min(3, 1 + int(abs(y) // 15))
-        cls = f" class=\"{'u' if improve else 'd'}{mag}\"" if y != 0 else ""
-        if abs(y) < 2:
-            cls = ""
+        cls = f" {'u' if improve else 'd'}{mag}"
     val = _f(v)
     if u == "%" and v is not None:
         val = f"{v:.1f}%"
@@ -105,7 +104,7 @@ def _cell(row, col):
         val = f"{v:.2f}×"
     elif u == "元" and v is not None:
         val = f"{v:.2f}"
-    return (f'<td class="clickable"{cls} onclick="drill(\'{row["key"]}\',{col})">'
+    return (f'<td class="clickable{cls}" onclick="drill(\'{row["key"]}\',{col})">'
             f'<span class="v">{val}</span><span class="y">{_yoy_html(y, u)}</span></td>')
 
 
