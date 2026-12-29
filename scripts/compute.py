@@ -877,9 +877,23 @@ def build_v21(doc: dict, matrix: dict) -> dict:
     bal_rows = {r["period"][:7]: r for r in doc.get("balance", []) if r.get("period")}
     cf_rows = {r["period"][:7]: r for r in doc.get("cashflow", []) if r.get("period")}
 
+    def _qoq_series(vals, unit):
+        """由自身4季序列现算环比(新→旧,vals[i+1]=上季):%类=百分点差,其余=变化率(两期同正防负基数失真);
+        最老一季无基数=None。2026-12-29 用户口径:②区矩阵/下钻统一环比"""
+        out = []
+        for i, v in enumerate(vals):
+            p = vals[i + 1] if i + 1 < len(vals) else None
+            if v is None or p is None:
+                out.append(None)
+            elif unit == "%":
+                out.append(round(v - p, 2))
+            else:
+                out.append(round((v / p - 1) * 100, 2) if v > 0 and p > 0 else None)
+        return out
+
     def row(key, name, unit, vals):
         return {"key": key, "name": name, "unit": unit, "direction": V21_DIRECTION.get(key, 0),
-                "values": vals, "yoy": [None] * len(vals), "qoq": [None] * len(vals)}
+                "values": vals, "yoy": [None] * len(vals), "qoq": _qoq_series(vals, unit)}
 
     inc = [inc_rows.get(q[:7], {}) for q in qs]      # qs是qlabel(如2026Q3)→[:7]='2026Q3'
     bal = [bal_rows.get(q[:7], {}) for q in qs]
@@ -989,13 +1003,22 @@ def build_v21(doc: dict, matrix: dict) -> dict:
     mi_map = {m.get("period", "")[:7]: m for m in doc.get("mainind") or []}
     mi_rows = []
     for src, key, name, unit, direction, scale in MAININD_FIELDS:
-        vals = []
+        vals, yoy = [], []
         for qt in qs:
             m = mi_map.get(period_of(qt)[:7]) or {}
             v = m.get(src)
             vals.append(round(v * scale, 2) if isinstance(v, (int, float)) else None)  # scale=乘数(元→亿=1e-8)
+            # 同比: 官方指标接口带全量8期,去年同期可查(下钻弹窗同比列此前恒为--)
+            my = mi_map.get(period_of(f"{int(qt[:4]) - 1}Q{qt[-1]}")[:7]) or {}
+            vy = my.get(src)
+            if isinstance(v, (int, float)) and isinstance(vy, (int, float)):
+                yoy.append(round(v - vy, 2) if unit == "%" else
+                           (round((v / vy - 1) * 100, 2) if v > 0 and vy > 0 else None))
+            else:
+                yoy.append(None)
         r = row(key, name, unit, vals)
         r["direction"] = direction
+        r["yoy"] = yoy
         mi_rows.append(r)
 
     return {"盈利能力·补充": profit_comp, "偿债·补充": debt_comp, "结构占比": struct,

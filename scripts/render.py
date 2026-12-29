@@ -124,12 +124,12 @@ def _qoq_chg(row, col):
 def _cell(row, col):
     """矩阵格子: 值 + 变化小字 + 波动色块(手把手专项行长度可<4季,安全取值)
     色块类并入 class 属性(曾因生成重复 class 属性被浏览器忽略,2026-12-29 修复)。
-    变化量同比优先;yoy 缺失的行(官方口径/成长能力等)回退环比,小字加"环"前缀标口径"""
+    变化量统一环比口径(2026-12-29 用户定:近4季矩阵按相邻季对比是自然读法,且各组染色基准一致):
+    qoq 优先(计算层已为 v21 各组现算),缺失时由 values 现算回退"""
     v, u, d = _g(row["values"], col), row["unit"], row["direction"]
-    chg, fb = _g(row["yoy"], col), False
+    chg = _g(row.get("qoq"), col)
     if chg is None:
         chg = _qoq_chg(row, col)
-        fb = chg is not None
     cls = ""
     if chg is not None and d != 0 and abs(chg) >= 2:
         improve = (chg > 0) if d == 1 else (chg < 0)   # direction=1 增为改善; -1 减为改善
@@ -143,8 +143,6 @@ def _cell(row, col):
     elif u == "元" and v is not None:
         val = f"{v:.2f}"
     ytxt = _yoy_html(chg, u)
-    if fb and ytxt:
-        ytxt = "环" + ytxt
     return (f'<td class="clickable{cls}" onclick="drill(\'{row["key"]}\',{col})">'
             f'<span class="v">{val}</span><span class="y">{ytxt}</span></td>')
 
@@ -438,15 +436,15 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
     ]
     TRANSPOSE_MAX = 4   # ≤4项小组转置为矮卡(季度做行,列数=指标数,多了必溢出);5-8项中组单表入网格;>8项大组拆两半占整行
     GROUP_NOTES = {
-        "综合指标(官方口径 · 报告期累计)": "东财接口无同比,色块/计数按环比染色(最新季 vs 上季,%类为pct差),小字带'环'前缀",
+        "综合指标(官方口径 · 报告期累计)": "报告期累计口径,环比=本期vs上期累计(窗口长度不同,看趋势方向为主);同比由官方8期指标现算",
         "营运效率(TTM周转)": "自算=期末余额/单季营收×90;与官方组(平均余额年化)绝对值差约2.3×——重组股基数失真,只看趋势方向",
     }
 
     def _count_moves(rows):
-        """本季(第0列)改善/恶化计数,判据与 _cell 染色完全同源(同比优先,缺失回退环比)"""
+        """本季(第0列)改善/恶化计数,判据与 _cell 染色完全同源(环比优先,缺失由values现算)"""
         imp = wor = 0
         for r in rows:
-            chg, d = _g(r["yoy"], 0), r.get("direction", 0)
+            chg, d = _g(r.get("qoq"), 0), r.get("direction", 0)
             if chg is None:
                 chg = _qoq_chg(r, 0)
             if chg is None or d == 0 or abs(chg) < 2:
@@ -476,7 +474,7 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
         cnt_html = (f'<span class="cnt"><b class="red">↑{imp}</b>/<b class="green">↓{wor}</b></span>'
                     if imp + wor else "")
         secs.append(f'<details open{cls}><summary>{name}({len(rows)}项) {cnt_html}</summary>'
-                    f'<div class="muted" style="padding:2px 8px">红=改善 绿=恶化(A股惯例,同比优先·缺失按环比) 深浅=幅度{hint}</div>{note_html}'
+                    f'<div class="muted" style="padding:2px 8px">红=改善 绿=恶化(A股惯例,环比口径) 深浅=幅度{hint}</div>{note_html}'
                     f'{tbl}{_hints_block(rows)}</details>')
     sec4 = f"""<div class="card"><h2>② 财务指标(近{len(qs)}季) <span class="sub">{" / ".join(qs)} · 红改善/绿恶化 · 点格子下钻走势与形态</span></h2><div class="mgrid">{''.join(secs)}</div></div>"""
 
@@ -502,17 +500,17 @@ function drill(key,col){const r=findRow(key);if(!r)return;
 const qs=D.quarters.slice().reverse(),vs=r.values.slice().reverse();
 document.getElementById('m-title').textContent=r.name+' ('+r.unit+')';
 const tbl=document.getElementById('m-tbl');tbl.innerHTML='<tr><th>季度</th><th>值</th><th>同比</th><th>环比</th></tr>'+
-qs.map((q,i)=>{const y=r.yoy?[...(r.yoy)].reverse()[i]:null,p=r.qoq?[...(r.qoq)].reverse()[i]:null;
+qs.map((q,i)=>{let y=r.yoy?[...(r.yoy)].reverse()[i]:null,p=r.qoq?[...(r.qoq)].reverse()[i]:null;
+if(p===null||p===undefined){const a=vs[i],b=vs[i-1];if(a!=null&&b!=null)p=(r.unit==='%'?a-b:((a>0&&b>0)?(a/b-1)*100:null));}
 const fm=x=>x===null||x===undefined?'--':(r.unit==='%'?x.toFixed(1)+'%':x.toFixed(2));
 return '<tr><td>'+q+'</td><td>'+fm(vs[i])+'</td><td>'+(y===null||y===undefined?'--':(r.unit==='%'?(y>0?'+':'')+y.toFixed(1)+'pct':(y>0?'+':'')+y.toFixed(1)+'%'))+'</td><td>'+(p===null||p===undefined?'--':(p>0?'+':'')+p.toFixed(1)+'%')+'</td></tr>';}).join('');
 document.getElementById('m-attr').textContent='形态: '+autoAttribution(vs)+(r.verdict_hint?(' | '+r.verdict_hint):'');
 document.getElementById('modal').style.display='flex';
 if(CUR.chart)CUR.chart.dispose();
 CUR.chart=echarts.init(document.getElementById('chart'));
-/* 数值=柱,变化率=折线(右轴):同比优先,缺失回退环比(r.qoq,再由 values 现算),与表格小字同口径 */
-let ys=(r.yoy||[]).slice().reverse(),yname='同比';
-if(!ys.some(x=>x!==null&&x!==undefined)){ys=(r.qoq||[]).slice().reverse();yname='环比';}
-if(!ys.some(x=>x!==null&&x!==undefined)){ys=r.values.map((v,i)=>v==null||r.values[i+1]==null?null:(r.unit==='%'?v-r.values[i+1]:(v>0&&r.values[i+1]>0?(v/r.values[i+1]-1)*100:null)));yname='环比';ys.reverse();}
+/* 数值=柱,变化率=折线(右轴):环比口径,与矩阵格子小字同口径;qoq缺失由values现算再reverse对齐 */
+let ys=(r.qoq||[]).slice().reverse(),yname='环比';
+if(!ys.some(x=>x!==null&&x!==undefined)){ys=r.values.map((v,i)=>v==null||r.values[i+1]==null?null:(r.unit==='%'?v-r.values[i+1]:(v>0&&r.values[i+1]>0?(v/r.values[i+1]-1)*100:null)));ys.reverse();}
 const hasY=ys.some(x=>x!==null&&x!==undefined);
 const series=[{type:'bar',name:'数值',data:vs,itemStyle:{color:'#1651bb'},barMaxWidth:30}];
 const yAx=[{type:'value',scale:true}];
