@@ -53,7 +53,7 @@ def verify(html_path: Path) -> int:
     src = html_path.read_text(encoding="utf-8")
     # 静态检查
     static = {
-        "五区标题齐全": all(k in src for k in ("当季详读", "体检卡", "估值", "纵向对比矩阵", "非投资建议")),
+        "五区标题齐全": all(k in src for k in ("三大报表", "财务指标", "体检卡", "估值", "非投资建议")),
         "script配对": src.count("<script") == src.count("</script>") == 3,
         "DATA有效": bool(re.search(r'<script id="DATA"[^>]*>\{', src)),
     }

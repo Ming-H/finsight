@@ -226,7 +226,7 @@ def render_html(report: dict) -> str:
     adv = hc.get("advanced") or {}
     adv_html = f"""<p class="muted">进阶:扣非ROE {_f(adv.get('deduct_roe_simple_pct'),1)}% | ROIC {_f(adv.get('roic_pct'),1)}% |
 CCC {_f(adv.get('ccc_days'),1)}天 | FCF {_f(adv.get('fcf_yi'))} | 利息倍数 {_f(adv.get('interest_cover'))}×</p>""" if adv else ""
-    sec2 = f"""<div class="card"><h2>② 体检卡 <span class="sub">五步动线 + 难看解压 + 五引擎(现有框架)</span></h2>
+    sec2 = f"""<div class="card"><h2>③ 体检卡 <span class="sub">五步动线 + 难看解压 + 增长五引擎</span></h2>
 {sd_html}{steps}{ph_html}{eng_html}{adv_html}</div>"""
 
     # ── ③ 估值区 ──
@@ -248,7 +248,7 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF {_f(adv.get('fcf_yi'))} | 利息倍数 
         return (f'当前市值 <b>{_f(cap, 0)}亿</b> → '
                 f'<b class="{"green" if pct < 0 else "red"}">{"低估" if pct < 0 else "高估"} {abs(pct):.0f}%</b>')
 
-    sec3 = f"""<div class="card"><h2>③ 估值 <span class="sub">《手把手教你读财报》四法 · 滑杆实时重算(前后端同公式)</span></h2>
+    sec3 = f"""<div class="card"><h2>④ 估值 <span class="sub">《手把手教你读财报》四法 · 滑杆实时重算(前后端同公式)</span></h2>
 {warn}<div class="valgrid">
 <div class="valcard"><h3>DCF 现金流折现</h3>
   <div class="slider">折现率 <input type="range" id="v_r" min="5" max="15" step="0.5" value="{dp['neutral']['r']*100}" oninput="recalcValuation()"> <span id="v_r_v">{dp['neutral']['r']*100:.1f}%</span></div>
@@ -273,24 +273,21 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF {_f(adv.get('fcf_yi'))} | 利息倍数 
 
     # ── ④ 纵向对比矩阵 ──
     v21 = report.get("v21") or {}
+    solvency = (dv.get("偿债能力", []) or []) + (v21.get("偿债·补充", []) or [])
     groups = [
-        ("综合能力 · 官方口径(报告期累计,东财主要指标)", v21.get("综合能力(官方口径)", []), True),
-        ("衍生 · 盈利能力", dv.get("盈利能力", []), True),
-        ("衍生 · 成长能力", dv.get("成长能力", []), True),
-        ("衍生 · 现金流质量", dv.get("现金流质量", []), True),
-        ("衍生 · 每股指标", dv.get("每股", []), False),
-        ("衍生 · 偿债能力", dv.get("偿债能力", []), False),
-        ("衍生 · 营运效率", dv.get("营运效率", []), False),
-        ("衍生 · 费用结构", dv.get("费用结构", []), False),
-        ("盈利能力 · 补充(报告期累计)", v21.get("盈利能力·补充", []), False),
-        ("偿债 · 补充", v21.get("偿债·补充", []), False),
-        ("结构占比", v21.get("结构占比", []), False),
-        ("估值补充", v21.get("估值补充", []), False),
-        ("现金附注(半年频,仅中报/年报有值)", v21.get("现金附注(半年频)", []), False),
-        ("手把手专项", report.get("shoubashou", []), False),
-        ("原始 · 利润表(单季)", mx["income"], False),
-        ("原始 · 现金流量表(单季)", mx["cashflow"], False),
-        ("原始 · 资产负债表(时点)", mx["balance"], False),
+        ("综合指标(官方口径 · 报告期累计)", v21.get("综合能力(官方口径)", []), True),
+        ("盈利能力(单季口径)", dv.get("盈利能力", []), True),
+        ("盈利能力(累计口径补充)", v21.get("盈利能力·补充", []), False),
+        ("成长能力(单季同比/环比)", dv.get("成长能力", []), True),
+        ("现金流质量(单季口径)", dv.get("现金流质量", []), True),
+        ("折旧摊销与非现金项目(报表附注 · 半年频)", v21.get("现金附注(半年频)", []), False),
+        ("偿债能力与资本结构", solvency, True),
+        ("营运效率(TTM周转)", dv.get("营运效率", []), False),
+        ("每股指标", dv.get("每股", []), False),
+        ("资产结构占比", v21.get("结构占比", []), False),
+        ("费用结构(单季口径)", dv.get("费用结构", []), False),
+        ("估值水平(补充)", v21.get("估值补充", []), False),
+        ("财务风险排查(应收/存货/商誉/现金安全垫)", report.get("shoubashou", []), False),
     ]
     secs = []
     for name, rows, open_ in groups:
@@ -300,7 +297,7 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF {_f(adv.get('fcf_yi'))} | 利息倍数 
         secs.append(f'<details{" open" if open_ else ""}><summary>{name}({len(rows)}项)</summary>'
                     f'<div class="muted" style="padding:2px 8px">红=同比改善 绿=恶化(A股惯例) 深浅=幅度{hint}</div>'
                     f'{_matrix_table(rows, qs)}</details>')
-    sec4 = f"""<div class="card"><h2>④ 纵向对比矩阵 <span class="sub">近{len(qs)}季 · {" / ".join(qs)} · 点格子下钻</span></h2>{''.join(secs)}</div>"""
+    sec4 = f"""<div class="card"><h2>② 财务指标(近{len(qs)}季) <span class="sub">{" / ".join(qs)} · 红改善/绿恶化 · 点格子下钻走势与形态</span></h2>{''.join(secs)}</div>"""
 
     # ── ⑤ 页脚 ──
     foot = f"""<footer>数据来源:东方财富 F10(三大报表全科目) + push2 行情 | 生成于 {m.get('generated_at','')} |
@@ -394,7 +391,7 @@ recalcValuation();
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{m['name']}({m['code']}) 三张表速读 · {qs[0] if qs else ''}</title>
 <style>{CSS}</style></head><body><div class="wrap">
-{cdn_note}{head}{sec1}{sec2}{sec3}{sec4}{foot}
+{cdn_note}{head}{sec1}{sec4}{sec2}{sec3}{foot}
 </div>
 <div id="modal"><div class="box"><h2 id="m-title"></h2><div id="chart"></div>
 <table id="m-tbl"></table><p class="muted" id="m-attr"></p></div></div>

@@ -13,7 +13,7 @@ HTML = render_html(R)
 
 
 def test_sections_present():
-    for key in ("当季详读", "体检卡", "估值", "纵向对比矩阵", "非投资建议"):
+    for key in ("三大报表", "财务指标", "体检卡", "估值", "财务风险排查", "非投资建议"):
         assert key in HTML, f"缺区块 {key}"
 
 
