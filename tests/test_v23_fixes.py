@@ -1,0 +1,109 @@
+"""v2.3 同比补全回归(2026-12-29):
+
+1. 取数窗口 8→12 期:近4季的单季同比基数全覆盖,矩阵最老展示季 yoy 不再恒 None
+2. v2.1 补充组内部窗口扩至 8 季(展示4季+去年同期):盈利/偿债/结构/附注/EBITDA 组
+   yoy 由 i vs i+4 现算,不再恒 None
+3. 单值行(估值补充)与被剔除折旧行:长度≤4,诚实返回 yoy=None 不造数
+4. 下钻折线改同比:render.py JS 里 yoy 优先(r.yoy → r.qoq → values 现算)
+5. read.py fmt/FIELD_CN 恢复:终端速读卡可渲染(迁移 8a17def 时丢失定义)
+"""
+import copy
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from compute import build_matrix, build_v21  # noqa: E402
+from .test_v21 import DOC  # noqa: E402  (fixture + 测试模块就地补的 total_operate_cost)
+
+
+def _doc12():
+    """fixture 8 期 + 由 2025 四期造 2024 四期(值×0.5)→ 12 期(income+balance)。
+    必须造"2025→2024"(而不是 2024→2023):2024Q4 单季 = 2024FY−2024Q3累计,两期都齐才是
+    真口径基数;只加 2023FY 会让 2024FY−2023FY 被差分成伪"2024Q4"(全年净增冒充单季)。"""
+    doc = copy.deepcopy(DOC)
+    for tbl in ("income", "balance"):
+        prior = []
+        for r in [x for x in doc[tbl] if x["period"].startswith("2025")]:
+            nr = dict(r)
+            nr["period"] = str(int(r["period"][:4]) - 1) + r["period"][4:]
+            for k, v in nr.items():
+                if isinstance(v, (int, float)):
+                    nr[k] = round(v * 0.5, 4)
+            prior.append(nr)
+        doc[tbl] = doc[tbl] + prior
+    # 每期补齐核心利润原料(模拟真实全字段披露)
+    for r in doc["income"]:
+        r.setdefault("total_operate_cost", round(r["revenue"] * 0.85, 2))
+        r.setdefault("asset_impairment_loss", -0.1)
+    return doc
+
+
+# ── 1. 矩阵最老展示季同比 ──
+
+def test_matrix_oldest_quarter_yoy_present():
+    M = build_matrix(_doc12())
+    row = next(r for r in M["income"] if r["key"] == "revenue")
+    assert row["yoy"][3] is not None  # 2025Q4 有 2024Q4 基数(8期窗口时恒 None)
+
+
+# ── 2. v21 补充组 yoy 现算 ──
+
+def test_v21_groups_yoy_computed():
+    doc = _doc12()
+    V = build_v21(doc, build_matrix(doc))
+    core = next(x for x in V["盈利能力·补充"] if x["key"] == "core_profit")
+    assert core["yoy"][0] is not None and core["yoy"][3] is not None
+    # yoy[3]=2025Q4 vs 造出的2024Q4(×0.5) → ≈+100%(fixture 值经 round,容差2pct)
+    assert abs(core["yoy"][3] - 100.0) < 2
+    nwc = next(x for x in V["偿债·补充"] if x["key"] == "nwc")
+    assert nwc["yoy"][3] is not None
+    om = next(x for x in V["盈利能力·补充"] if x["key"] == "operate_profit_margin")
+    assert om["yoy"] == [None] * 4 or isinstance(om["yoy"][0], (int, float))  # schema 稳定
+
+
+def test_v21_pct_rows_yoy_is_pct_diff():
+    doc = _doc12()
+    V = build_v21(doc, build_matrix(doc))
+    # % 类行(重资产占比)分子分母同比×0.5 → 比率不变:yoy=百分点差≈0(若误算变化率会是-50%)
+    r = next(x for x in V["结构占比"] if x["key"] == "heavy_asset_ratio")
+    assert r["yoy"][3] is not None
+    assert abs(r["yoy"][3]) < 0.5
+
+
+# ── 3. 短行诚实缺省 ──
+
+def test_v21_single_value_rows_yoy_none():
+    doc = _doc12()
+    V = build_v21(doc, build_matrix(doc))
+    ps = next(x for x in V["估值补充"] if x["key"] == "ps_ttm")
+    assert len(ps["values"]) == 1 and ps["yoy"] == [None]
+
+
+def test_v21_dup_depr_row_yoy_none():
+    doc = _doc12()
+    cf = {r["period"]: r for r in doc["cashflow"]}
+    for p in ("2026-06-30", "2025-12-31", "2025-06-30", "2024-12-31"):
+        cf[p]["fa_depr"] = 4.32
+        cf[p]["oilgas_depr"] = 4.32  # 同值回填陷阱
+    V = build_v21(doc, build_matrix(doc))
+    og = next(r for r in V["现金附注(半年频)"] if r["key"] == "oilgas_depr")
+    assert og["values"] == [None] * 4 and og["yoy"] == [None] * 4
+
+
+# ── 4. 下钻折线同比优先 ──
+
+def test_drill_chart_yoy_first():
+    js = Path(__file__).resolve().parents[1].joinpath("scripts/render.py").read_text(encoding="utf-8")
+    i_yoy, i_qoq = js.find("let ys=(r.yoy||[])"), js.find("let ys=(r.qoq||[])")
+    assert i_yoy != -1, "折线必须 yoy 优先"
+    assert i_qoq == -1 or i_yoy < js.find("if(!ys.some")  # yoy 分支在最前
+
+
+# ── 5. read.py fmt 恢复 ──
+
+def test_read_fmt_defined():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import read
+    assert hasattr(read, "fmt") and read.fmt(None) == "--"
+    assert read.fmt(3.14159, "", 2) == "3.14"

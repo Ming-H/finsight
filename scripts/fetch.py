@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """three-sheets fetch · 东财 F10 三接口取数(免费/无鉴权/无额度)
 
-一次拉近 8 个报告期,输出统一 JSON(单位:亿元)。字段映射契约见
-../references/field-checklist.md(字段名 2026-12-03 多标的实测核对)。
+一次拉近 12 个报告期(v2.3:8→12,近4季的单季同比基数全覆盖,最老一季不再'--'),输出统一 JSON(单位:亿元)。
+字段映射契约见 ../references/field-checklist.md(字段名 2026-12-03 多标的实测核对)。
 
     python3 fetch.py --code 300432 [--output out.json]
 """
@@ -359,7 +359,7 @@ def fetch_quote(code: str) -> dict:
     return _quote_tx(code)
 
 
-def fetch_table(secucode: str, report_name: str, fields: dict, page_size: int = 8) -> list:
+def fetch_table(secucode: str, report_name: str, fields: dict, page_size: int = 12) -> list:
     """拉一张表,返回按 REPORT_DATE 倒序的标准行列表(单位亿元)。"""
     q = urllib.parse.urlencode(
         {

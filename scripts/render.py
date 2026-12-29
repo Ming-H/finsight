@@ -522,8 +522,10 @@ document.getElementById('m-attr').textContent='形态: '+autoAttribution(vs)+(r.
 document.getElementById('modal').style.display='flex';
 if(CUR.chart)CUR.chart.dispose();
 CUR.chart=echarts.init(document.getElementById('chart'));
-/* 数值=柱,变化率=折线(右轴):环比口径,与矩阵格子小字同口径;qoq缺失由values现算再reverse对齐 */
-let ys=(r.qoq||[]).slice().reverse(),yname='环比';
+/* 数值=柱,变化率=折线(右轴):同比口径优先(2026-12-29 用户定:图里放同比,环比已在表格列);
+   yoy全缺的组(估值补充/手把手单值行)回退环比;qoq也缺再由values现算 */
+let ys=(r.yoy||[]).slice().reverse(),yname='同比';
+if(!ys.some(x=>x!==null&&x!==undefined)){ys=(r.qoq||[]).slice().reverse();yname='环比';}
 if(!ys.some(x=>x!==null&&x!==undefined)){ys=r.values.map((v,i)=>v==null||r.values[i+1]==null?null:(r.unit==='%'?v-r.values[i+1]:(v>0&&r.values[i+1]>=0.01?(v/r.values[i+1]-1)*100:null)));ys.reverse();}
 const hasY=ys.some(x=>x!==null&&x!==undefined);
 const series=[{type:'bar',name:'数值',data:vs,itemStyle:{color:'#1651bb'},barMaxWidth:30}];

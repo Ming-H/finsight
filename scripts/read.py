@@ -8,8 +8,15 @@ import json
 import sys
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
-from fetch import fetch_all  # noqa: E402
+from fetch import CN_NAMES as FIELD_CN, fetch_all  # noqa: E402
 from compute import build_calc  # noqa: E402
+
+
+def fmt(v, unit="亿", nd=2):
+    """终端速读卡格式化(v2.3 恢复:计算层迁移 8a17def 时丢失定义,NameError 半年)"""
+    if v is None:
+        return "--"
+    return f"{v:,.{nd}f}{unit}"
 
 def card_markdown(c: dict) -> str:
     m = c["meta"]

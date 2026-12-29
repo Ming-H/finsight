@@ -917,8 +917,11 @@ NOTE_FIELDS = [("fa_depr", "固定资产折旧"), ("ir_depr", "投资性房地�
 
 def build_v21(doc: dict, matrix: dict) -> dict:
     """v2.1 理杏仁对标补充组。口径注意: 衍生补充/附注/官方组均为**报告期累计或时点口径**
-    (与矩阵单季口径互补, 理杏仁同款); 附注仅半年报/年报有值(半年频,诚实缺省)。"""
+    (与矩阵单季口径互补, 理杏仁同款); 附注仅半年报/年报有值(半年频,诚实缺省)。
+    v2.3: 内部窗口扩至 8 季(展示4季+去年同期),yoy 由 i vs i+4 现算——下钻弹窗同比列不再恒 '--'。"""
     qs = matrix["quarters"]
+    # v2.3:内部窗口扩至 8 季(展示4季+各自去年同期),同比由 i vs i+4 现算——不再恒 '--'
+    qs8 = qs + [f"{int(q[:4]) - 1}Q{q[-1]}" for q in qs]
     inc_rows = {r["period"][:7]: r for r in doc.get("income", []) if r.get("period")}
     bal_rows = {r["period"][:7]: r for r in doc.get("balance", []) if r.get("period")}
     cf_rows = {r["period"][:7]: r for r in doc.get("cashflow", []) if r.get("period")}
@@ -937,17 +940,35 @@ def build_v21(doc: dict, matrix: dict) -> dict:
                 out.append(round((v / p - 1) * 100, 2) if v > 0 and p > 0 else None)
         return out
 
-    def row(key, name, unit, vals):
-        return {"key": key, "name": name, "unit": unit, "direction": V21_DIRECTION.get(key, 0),
-                "values": vals, "yoy": [None] * len(vals), "qoq": _qoq_series(vals, unit)}
+    def _yoy_series8(vals8, unit):
+        """v2.3:由8期序列(今年4+去年4)现算同比——前 n 期 vs 第 i+n 期(去年同期)。
+        口径对齐 _qoq_series:%类=百分点差,数值类=变化率(两期同正防负基数失真)。
+        长度≤4(单值行/被剔除行)诚实返回 None,不造数。"""
+        n = len(vals8) - 4
+        if n <= 0:
+            return [None] * len(vals8)
+        out = []
+        for i in range(n):
+            v, p = vals8[i], vals8[i + n]
+            if v is None or p is None:
+                out.append(None)
+            elif unit == "%":
+                out.append(round(v - p, 2))
+            else:
+                out.append(round((v / p - 1) * 100, 2) if v > 0 and p > 0 else None)
+        return out
 
-    inc = [inc_rows.get(q[:7], {}) for q in qs]      # qs是qlabel(如2026Q3)→[:7]='2026Q3'
-    bal = [bal_rows.get(q[:7], {}) for q in qs]
-    cf = [cf_rows.get(q[:7], {}) for q in qs]
-    # quarters 元素形如 '2026Q3', period_of→'2026-09-30', [:7]='2026-09'——修正: 用 period_of 映射
-    inc = [inc_rows.get(period_of(q)[:7], {}) for q in qs]
-    bal = [bal_rows.get(period_of(q)[:7], {}) for q in qs]
-    cf = [cf_rows.get(period_of(q)[:7], {}) for q in qs]
+    def row(key, name, unit, vals8):
+        """v2.3:vals8=展示期+去年同期(8期)或单值行(≤4期)。values 取展示期,yoy 由 8 期现算。"""
+        n = max(len(vals8) - 4, 0)
+        vals = vals8[:n] if n else vals8
+        return {"key": key, "name": name, "unit": unit, "direction": V21_DIRECTION.get(key, 0),
+                "values": vals, "yoy": _yoy_series8(vals8, unit), "qoq": _qoq_series(vals, unit)}
+
+    # quarters 元素形如 '2026Q3', period_of→'2026-09-30', [:7]='2026-09';qs8=今年4季+去年4季
+    inc = [inc_rows.get(period_of(q)[:7], {}) for q in qs8]
+    bal = [bal_rows.get(period_of(q)[:7], {}) for q in qs8]
+    cf = [cf_rows.get(period_of(q)[:7], {}) for q in qs8]
 
     def _r2(x):
         return round(x, 2) if isinstance(x, (int, float)) else None
@@ -965,31 +986,31 @@ def build_v21(doc: dict, matrix: dict) -> dict:
         parts = [x for x in (inc[i].get("sale_expense"), inc[i].get("manage_expense"),
                              inc[i].get("finance_expense"), inc[i].get("research_expense")) if x is not None]
         return round(sum(parts), 4) if parts else None
-    core = [core_profit(i) for i in range(4)]
+    core = [core_profit(i) for i in range(8)]
     profit_comp = [
         row("core_profit", "核心利润(累计)", "亿", core),
-        row("core_profit_margin", "核心利润率", "%", [_r2((core[i] or 0) * 100 / inc[i]["revenue"]) if core[i] is not None and inc[i].get("revenue") else None for i in range(4)]),
-        row("ebit", "EBIT息税前利润(累计)", "亿", [ebit(i) for i in range(4)]),
-        row("operate_profit_margin", "营业利润率", "%", [ratio(inc[i].get("operate_profit"), inc[i].get("revenue"), pct=True) for i in range(4)]),
-        row("effective_tax_rate", "有效税率", "%", [ratio(inc[i].get("income_tax"), inc[i].get("total_profit"), pct=True) for i in range(4)]),
-        row("four_fee_ratio", "总营业费用率(四费)", "%", [ratio(four_fee(i), inc[i].get("revenue"), pct=True) for i in range(4)]),
-        row("rd_over_profit", "研发费占利润总额", "%", [ratio(inc[i].get("research_expense"), inc[i].get("total_profit"), pct=True) for i in range(4)]),
+        row("core_profit_margin", "核心利润率", "%", [_r2((core[i] or 0) * 100 / inc[i]["revenue"]) if core[i] is not None and inc[i].get("revenue") else None for i in range(8)]),
+        row("ebit", "EBIT息税前利润(累计)", "亿", [ebit(i) for i in range(8)]),
+        row("operate_profit_margin", "营业利润率", "%", [ratio(inc[i].get("operate_profit"), inc[i].get("revenue"), pct=True) for i in range(8)]),
+        row("effective_tax_rate", "有效税率", "%", [ratio(inc[i].get("income_tax"), inc[i].get("total_profit"), pct=True) for i in range(8)]),
+        row("four_fee_ratio", "总营业费用率(四费)", "%", [ratio(four_fee(i), inc[i].get("revenue"), pct=True) for i in range(8)]),
+        row("rd_over_profit", "研发费占利润总额", "%", [ratio(inc[i].get("research_expense"), inc[i].get("total_profit"), pct=True) for i in range(8)]),
     ]
 
     # ── 偿债·补充(时点) ──
     debt_comp = [
-        row("nwc", "净营运资本(流动-流动负债)", "亿", [_r2((bal[i].get("total_current_assets") or 0) - (bal[i].get("total_current_liab") or 0)) if bal[i].get("total_current_assets") is not None else None for i in range(4)]),
-        row("cash_ratio2", "现金比率(货币/流动负债)", "×", [ratio(bal[i].get("monetary_funds"), bal[i].get("total_current_liab")) for i in range(4)]),
+        row("nwc", "净营运资本(流动-流动负债)", "亿", [_r2((bal[i].get("total_current_assets") or 0) - (bal[i].get("total_current_liab") or 0)) if bal[i].get("total_current_assets") is not None else None for i in range(8)]),
+        row("cash_ratio2", "现金比率(货币/流动负债)", "×", [ratio(bal[i].get("monetary_funds"), bal[i].get("total_current_liab")) for i in range(8)]),
     ]
 
     # ── 结构占比(时点) ──
     struct = [
-        row("cur_asset_ratio", "流动资产/总资产", "%", [ratio(bal[i].get("total_current_assets"), bal[i].get("total_assets"), pct=True) for i in range(4)]),
-        row("cash_asset_ratio", "货币资金/总资产", "%", [ratio(bal[i].get("monetary_funds"), bal[i].get("total_assets"), pct=True) for i in range(4)]),
-        row("noncur_asset_ratio", "非流动资产/总资产", "%", [ratio(bal[i].get("total_noncurrent_assets"), bal[i].get("total_assets"), pct=True) for i in range(4)]),
-        row("heavy_asset_ratio", "重资产占比(固定+在建)", "%", [ratio(round((bal[i].get("fixed_asset") or 0) + (bal[i].get("cip") or 0), 2) if bal[i].get("fixed_asset") is not None else None, bal[i].get("total_assets"), pct=True) for i in range(4)]),
-        row("equity_ratio", "股东权益/总资产", "%", [ratio(bal[i].get("total_equity"), bal[i].get("total_assets"), pct=True) for i in range(4)]),
-        row("cur_liab_ratio", "流动负债/总负债", "%", [ratio(bal[i].get("total_current_liab"), bal[i].get("total_liabilities"), pct=True) for i in range(4)]),
+        row("cur_asset_ratio", "流动资产/总资产", "%", [ratio(bal[i].get("total_current_assets"), bal[i].get("total_assets"), pct=True) for i in range(8)]),
+        row("cash_asset_ratio", "货币资金/总资产", "%", [ratio(bal[i].get("monetary_funds"), bal[i].get("total_assets"), pct=True) for i in range(8)]),
+        row("noncur_asset_ratio", "非流动资产/总资产", "%", [ratio(bal[i].get("total_noncurrent_assets"), bal[i].get("total_assets"), pct=True) for i in range(8)]),
+        row("heavy_asset_ratio", "重资产占比(固定+在建)", "%", [ratio(round((bal[i].get("fixed_asset") or 0) + (bal[i].get("cip") or 0), 2) if bal[i].get("fixed_asset") is not None else None, bal[i].get("total_assets"), pct=True) for i in range(8)]),
+        row("equity_ratio", "股东权益/总资产", "%", [ratio(bal[i].get("total_equity"), bal[i].get("total_assets"), pct=True) for i in range(8)]),
+        row("cur_liab_ratio", "流动负债/总负债", "%", [ratio(bal[i].get("total_current_liab"), bal[i].get("total_liabilities"), pct=True) for i in range(8)]),
     ]
 
     # ── 估值补充 ──
@@ -1034,7 +1055,7 @@ def build_v21(doc: dict, matrix: dict) -> dict:
     # 同时回填进 FA_IR_DEPR 与 OILGAS_BIOLOGY_DEPR(恒力重工 2026 中报实测逐期同值),
     # 直接求和会重复计入折旧、EBITDA 虚高。三条折旧行 4 期序列完全相同 → 只保留首条,其余置"--"。
     def _seq_of(k):
-        return tuple(round(cf[i][k], 6) if isinstance(cf[i].get(k), (int, float)) else None for i in range(4))
+        return tuple(round(cf[i][k], 6) if isinstance(cf[i].get(k), (int, float)) else None for i in range(8))
     _seen_seqs, depr_dup = [], set()
     for _k in ("fa_depr", "ir_depr", "oilgas_depr"):
         _s = _seq_of(_k)
@@ -1049,17 +1070,17 @@ def build_v21(doc: dict, matrix: dict) -> dict:
         if key in depr_dup:
             note_rows.append(row(key, f"{name}(附注·源端同值重复,已剔除)", "亿", [None] * 4))
             continue
-        vals = [_r2(cf[i].get(key)) if isinstance(cf[i].get(key), (int, float)) else (round(cf[i][key] / 1e8, 2) if cf[i].get(key) and abs(cf[i][key]) > 1e6 else cf[i].get(key)) for i in range(4)]
+        vals = [_r2(cf[i].get(key)) if isinstance(cf[i].get(key), (int, float)) else (round(cf[i][key] / 1e8, 2) if cf[i].get(key) and abs(cf[i][key]) > 1e6 else cf[i].get(key)) for i in range(8)]
         note_rows.append(row(key, f"{name}(附注)", "亿", vals))
     def da_total(i):
         parts = [cf[i].get(k) for k in ("fa_depr", "ir_depr", "oilgas_depr", "ia_amortize", "lpe_amortize", "useright_amortize") if k not in depr_dup]
         return round(sum(p for p in parts if p is not None), 2) if any(p is not None for p in parts) else None
-    da = [da_total(i) for i in range(4)]
-    eb = [ebit(i) for i in range(4)]
+    da = [da_total(i) for i in range(8)]
+    eb = [ebit(i) for i in range(8)]
     note_rows += [
         row("da_total", "折旧摊销合计(附注)", "亿", da),
-        row("ebitda", "EBITDA(EBIT+折旧摊销)", "亿", [round(eb[i] + da[i], 2) if eb[i] is not None and da[i] is not None else None for i in range(4)]),
-        row("ebitda_margin", "EBITDA利润率", "%", [ratio(round(eb[i] + da[i], 2) if eb[i] is not None and da[i] is not None else None, inc[i].get("revenue"), pct=True) for i in range(4)]),
+        row("ebitda", "EBITDA(EBIT+折旧摊销)", "亿", [round(eb[i] + da[i], 2) if eb[i] is not None and da[i] is not None else None for i in range(8)]),
+        row("ebitda_margin", "EBITDA利润率", "%", [ratio(round(eb[i] + da[i], 2) if eb[i] is not None and da[i] is not None else None, inc[i].get("revenue"), pct=True) for i in range(8)]),
     ]
 
     # ── 综合能力(官方口径, mainind 4期对齐) ──
