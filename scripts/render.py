@@ -254,7 +254,7 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF {_f(adv.get('fcf_yi'))} | 利息倍数 
 <div class="valcard"><h3>DCF 现金流折现</h3>
   <div class="slider">折现率 <input type="range" id="v_r" min="5" max="15" step="0.5" value="{dp['neutral']['r']*100}" oninput="recalcValuation()"> <span id="v_r_v">{dp['neutral']['r']*100:.1f}%</span></div>
   <div class="slider">永续增长 <input type="range" id="v_g2" min="0" max="5" step="0.5" value="{dp['neutral']['g2']*100}" oninput="recalcValuation()"> <span id="v_g2_v">{dp['neutral']['g2']*100:.1f}%</span></div>
-  <div class="btns"><button class="btn" onclick="setTier('pessimistic')">悲观</button><button class="btn on" onclick="setTier('neutral')">中性</button><button class="btn" onclick="setTier('optimistic')">乐观</button></div>
+  <div class="btns"><button class="btn" onclick="setTier('pessimistic',this)">悲观</button><button class="btn on" onclick="setTier('neutral',this)">中性</button><button class="btn" onclick="setTier('optimistic',this)">乐观</button></div>
   <div>EV <b id="dcf_ev">{_f(d_n.get('ev'))}</b> → 股权 <b id="dcf_eq">{_f(d_n.get('equity'))}</b> → 每股 <b id="dcf_ps">{_f(d_n.get('per_share'))}</b>元<br>对市值: <span id="dcf_dev">{dev_html(d_n.get('equity'))}</span></div>
   <p class="muted">{dcn}</p></div>
 <div class="valcard"><h3>清算价值</h3>
@@ -340,11 +340,11 @@ function liqJS(scale){let gross=0;const b={};D.raw_matrix.balance.forEach(r=>{b[
 for(const[k,d]of Object.entries(P.liq_discount||{})){const v=b[k];if(v==null)continue;
 const eff=Math.max(0,Math.min(1,d*scale));gross+=v*eff;}
 return{gross:gross,val:gross-(IN.int_debt!=null?0:0)-((b.total_liabilities||0))};}
-function setTier(t){const p=DP[t];document.getElementById('v_r').value=p.r*100;
+function setTier(t,btn){const p=DP[t];document.getElementById('v_r').value=p.r*100;
 document.getElementById('v_g2').value=p.g2*100;document.getElementById('v_pe').value=p.target_pe;
 document.getElementById('v_liq').value=Math.round(p.liq_scale*100);recalcValuation();
 document.querySelectorAll('.btns .btn').forEach(b=>b.classList.remove('on'));
-event.target.classList.add('on');}
+const bi={pessimistic:0,neutral:1,optimistic:2}[t]??1;(btn||document.querySelectorAll('.btns .btn')[bi]).classList.add('on');}
 function recalcValuation(){const r=(+document.getElementById('v_r').value)/100,g2=(+document.getElementById('v_g2').value)/100,
 pe=+document.getElementById('v_pe').value,sc=(+document.getElementById('v_liq').value)/100;
 document.getElementById('v_r_v').textContent=r.toFixed(1)+'%';
