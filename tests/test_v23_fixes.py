@@ -32,6 +32,12 @@ def _doc12():
                     nr[k] = round(v * 0.5, 4)
             prior.append(nr)
         doc[tbl] = doc[tbl] + prior
+    # fixture balance 仅5期(缺2025H1/Q1),补齐两期支撑自算ROE回退路径(真实取数12期全齐)
+    _have = {r["period"] for r in doc["balance"]}
+    _b0 = next(r for r in doc["balance"] if r["period"] == "2026-09-30")
+    for _p, _eq in (("2025-06-30", 84.0), ("2025-03-31", 83.0)):
+        if _p not in _have:
+            doc["balance"].append({**_b0, "period": _p, "parent_equity": _eq})
     # 每期补齐核心利润原料(模拟真实全字段披露)
     for r in doc["income"]:
         r.setdefault("total_operate_cost", round(r["revenue"] * 0.85, 2))
@@ -107,3 +113,38 @@ def test_read_fmt_defined():
     import read
     assert hasattr(read, "fmt") and read.fmt(None) == "--"
     assert read.fmt(3.14159, "", 2) == "3.14"
+
+
+# ── 6. v2.3.1 补全(用户:下钻表4季三列不要有缺失) ──
+
+def test_v21_row_qoq_oldest_quarter():
+    doc = _doc12()
+    V = build_v21(doc, build_matrix(doc))
+    # 最老展示季(2025Q4)的环比=vs 2025Q3——vals8 展示序列与去年序列首尾相接
+    core = next(x for x in V["盈利能力·补充"] if x["key"] == "core_profit")
+    assert core["qoq"][3] is not None
+
+
+def test_official_roe_fallback_and_qoq():
+    from compute import build_derived, build_shoubashou
+    doc = _doc12()
+    # 官方 mainind:ROEJQ 全期 20.0,唯 2025-03-31 置 None(模拟借壳重组期接口源缺)
+    doc["mainind"] = [{"period": r["period"],
+                       "ROEJQ": None if r["period"] == "2025-03-31" else 20.0}
+                      for r in doc["income"]]
+    V = build_v21(doc, build_matrix(doc))
+    roe = next(x for x in V["综合能力(官方口径)"] if x["key"] == "w_roe")
+    assert roe["yoy"][0] == 0.0                     # 20 vs 20 官方基数
+    assert roe["yoy"][2] is not None                # 2026Q1 基数回退自算年化ROE
+    assert roe["values"][2] == 20.0                 # 值列保持官方,不被自算污染
+    assert roe["qoq"][3] is not None                # 2025Q4 环比=vs 2025Q3(8期窗口)
+    # 成长组二阶(增速的加速度)不再写死 None
+    dv = build_derived(doc)
+    ry = next(x for x in dv["成长能力"] if x["key"] == "revenue_yoy")
+    assert any(v is not None for v in ry["yoy"]) and any(v is not None for v in ry["qoq"])
+    # 手把手组全部 4 期序列 + 环比现算
+    S = build_shoubashou(doc)
+    gw = next(r for r in S if r["key"] == "goodwill_over_equity")
+    assert len(gw["values"]) == 4
+    cs = next(r for r in S if r["key"] == "cash_vs_int_debt")
+    assert len(cs["values"]) == 4 and cs["qoq"][3] is not None

@@ -23,7 +23,7 @@ def test_cash_vs_int_debt():
 
 def test_goodwill_ratio():
     r = _row("goodwill_over_equity")
-    assert r["values"] == [5.56]      # 5/90
+    assert r["values"] == [5.56, 5.68, 5.75, 5.81]      # 5/90, 5/88, 5/87, 5/86(v2.3.1 扩4季)
 
 
 def test_rece_vs_revenue_growth():

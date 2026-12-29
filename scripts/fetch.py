@@ -266,7 +266,7 @@ def fetch_mainindicators(code: str) -> list:
     q = urllib.parse.urlencode({
         "source": "HSF10", "client": "PC", "reportName": "RPT_F10_FINANCE_MAINFINADATA",
         "columns": "ALL", "filter": f'(SECUCODE="{secucode}")',
-        "pageNumber": 1, "pageSize": 8, "sortColumns": "REPORT_DATE", "sortTypes": -1,
+        "pageNumber": 1, "pageSize": 12, "sortColumns": "REPORT_DATE", "sortTypes": -1,
     }, quote_via=urllib.parse.quote)
     try:
         req = urllib.request.Request(f"{BASE}?{q}", headers=HEADERS)

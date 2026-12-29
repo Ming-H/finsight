@@ -566,7 +566,7 @@ def build_derived(doc: dict, n: int = 4) -> dict:
         group.append(mkrow(key, name, "%", 1, v, y, q_))
     rows["盈利能力"] = group
 
-    # ── 成长能力(值即同比/环比增速) ──
+    # ── 成长能力(值即同比/环比增速;yoy/qoq=增速的加速度,v2.3.1 起正常算不再留空) ──
     group = []
     for key, name, src in (
         ("revenue_yoy", "营收同比", lambda lb: _yoy(inc(lb, "revenue"), inc(f"{int(lb[:4]) - 1}Q{lb[-1]}", "revenue"))),
@@ -574,8 +574,8 @@ def build_derived(doc: dict, n: int = 4) -> dict:
         ("deduct_yoy", "扣非同比", lambda lb: _yoy(inc(lb, "deduct_netprofit"), inc(f"{int(lb[:4]) - 1}Q{lb[-1]}", "deduct_netprofit"))),
         ("revenue_qoq", "营收环比", lambda lb: _yoy(inc(lb, "revenue"), inc(prev_qlabel(lb), "revenue"))),
     ):
-        v, _, _ = _series_rows(qlabels, None, src, is_pct=True)
-        group.append(mkrow(key, name, "%", 1, v, [None] * len(v), [None] * len(v)))
+        v, y, q = _series_rows(qlabels, None, src, is_pct=True)
+        group.append(mkrow(key, name, "%", 1, v, y, q))
     rows["成长能力"] = group
 
     # ── 偿债能力(时点) ──
@@ -665,15 +665,33 @@ def build_derived(doc: dict, n: int = 4) -> dict:
 # ══════════════════════════ v2 模块:手把手专项 ══════════════════════════
 
 def build_shoubashou(doc: dict) -> list:
-    """《手把手教你读财报》专项:四组对照指标。行 schema 同矩阵行 + verdict_hint(提示语,判读归 Claude)。"""
+    """《手把手教你读财报》专项:四组对照指标。行 schema 同矩阵行 + verdict_hint(提示语,判读归 Claude)。
+    v2.3.1:四组全部扩为4季序列(内部8期窗口),yoy/qoq 现算——下钻表格不再单值/全'--'。"""
     inc_fields = [f for f in MAPPING["income"]["fields"] if f not in EPS_KEYS]
     inc_q = diff_single_quarters(doc.get("income", []), inc_fields)
     qlabels = sorted(inc_q.keys(), reverse=True)
+    qs8 = qlabels[:4] + [f"{int(lb[:4]) - 1}Q{lb[-1]}" for lb in qlabels[:4]]
     bal_idx = {r["period"]: r for r in doc.get("balance", []) if r.get("period")}
     out = []
 
     def bal(lb, key):
         return (bal_idx.get(period_of(lb)) or {}).get(key)
+
+    def _chg(vals8, unit="亿", n=4):
+        """yoy(=vs去年同期)/qoq(=vs上季)现算:%类=百分点差,数值类=变化率(两期同正防负基数失真)。
+        长度<2n(单值/源缺)诚实返回 None,不造数。"""
+        if len(vals8) < 2 * n:
+            k = min(n, len(vals8))
+            return [None] * k, [None] * k
+
+        def one(a, b):
+            if a is None or b is None:
+                return None
+            if unit == "%":
+                return round(a - b, 2)
+            return round((a / b - 1) * 100, 2) if a > 0 and b > 0 else None
+        return ([one(vals8[i], vals8[i + n]) for i in range(n)],
+                [one(vals8[i], vals8[i + 1]) for i in range(n)])
 
     # ① 货币资金 vs 有息负债(富余=货币-有息, 正=安全垫)
     def cash_slack(lb):
@@ -681,40 +699,42 @@ def build_shoubashou(doc: dict) -> list:
         m = bal(lb, "monetary_funds")
         return round(m - int_d, 2) if m is not None and int_d else None
 
-    vals = [cash_slack(lb) for lb in qlabels[:4]]
-    slack = vals[0]
+    vals8 = [cash_slack(lb) for lb in qs8]
+    yoy, qoq = _chg(vals8)
+    slack = vals8[0] if vals8 else None
     out.append({"key": "cash_vs_int_debt", "name": "货币资金−有息负债(富余)", "unit": "亿", "direction": 1,
-                "values": vals, "yoy": [None] * 4, "qoq": [None] * 4,
+                "values": vals8[:4], "yoy": yoy, "qoq": qoq,
                 "verdict_hint": "正=现金覆盖全部有息负债(安全垫)" if (slack or 0) > 0 else
                                 "负=有息负债超过现金(依赖续贷/造血)"})
 
-    # ② 商誉/归母净资产
-    b0 = bal_idx.get(period_of(qlabels[0])) if qlabels else None
-    if b0:
-        gw = ratio(b0.get("goodwrite") if False else b0.get("goodwill"), b0.get("parent_equity"), pct=True)
-        out.append({"key": "goodwill_over_equity", "name": "商誉/归母净资产", "unit": "%", "direction": -1,
-                    "values": [gw], "yoy": [None], "qoq": [None],
-                    "verdict_hint": ">20%商誉减值风险需排查;≈0无此雷" if (gw or 0) > 20 else "占比低,商誉雷概率小"})
+    # ② 商誉/归母净资产(4季序列;无商誉公司全期None,诚实缺省)
+    gw_v = [ratio(bal(lb, "goodwill"), bal(lb, "parent_equity"), pct=True) for lb in qs8]
+    yoy, qoq = _chg(gw_v, "%")
+    gw = gw_v[0] if gw_v else None
+    out.append({"key": "goodwill_over_equity", "name": "商誉/归母净资产", "unit": "%", "direction": -1,
+                "values": gw_v[:4], "yoy": yoy, "qoq": qoq,
+                "verdict_hint": ">20%商誉减值风险需排查;≈0无此雷" if (gw or 0) > 20 else "占比低,商誉雷概率小"})
 
-    # ③④ 应收/存货增速 vs 营收增速(时点yoy vs 单季yoy)
-    lb0 = qlabels[0]
-    py = f"{int(lb0[:4]) - 1}Q{lb0[-1]}"
-    rev_yoy = _yoy(inc_q.get(lb0, {}).get("revenue"), inc_q.get(py, {}).get("revenue"))
+    # ③④ 应收/存货增速 vs 营收增速(增速4季序列,同比列=增速的加速度)
+    def snap_growth(key, lb):
+        return _yoy(bal(lb, key), bal(f"{int(lb[:4]) - 1}Q{lb[-1]}", key))
 
-    def snap_yoy(key):
-        return _yoy(bal(lb0, key), bal(py, key))
+    def rev_growth(lb):
+        return _yoy(inc_q.get(lb, {}).get("revenue"),
+                    inc_q.get(f"{int(lb[:4]) - 1}Q{lb[-1]}", {}).get("revenue"))
 
-    rece_g, inv_g = snap_yoy("accounts_rece"), snap_yoy("inventory")
-    if rece_g is not None and rev_yoy is not None:
-        out.append({"key": "rece_vs_revenue", "name": "应收增速 vs 营收增速", "unit": "%", "direction": 0,
-                    "values": [rece_g], "yoy": [None], "qoq": [None],
-                    "verdict_hint": f"应收{rece_g:.1f}%{'快于' if rece_g > rev_yoy else '慢于'}营收{rev_yoy:.1f}%"
-                                    + ("→ 赊销冲业绩嫌疑,排查" if rece_g > rev_yoy else "→ 回款纪律健康")})
-    if inv_g is not None and rev_yoy is not None:
-        out.append({"key": "inventory_vs_revenue", "name": "存货增速 vs 营收增速", "unit": "%", "direction": 0,
-                    "values": [inv_g], "yoy": [None], "qoq": [None],
-                    "verdict_hint": f"存货{inv_g:.1f}%{'快于' if inv_g > rev_yoy else '慢于'}营收{rev_yoy:.1f}%"
-                                    + ("→ 滞销警报(lynch关键数字⑦)" if inv_g > rev_yoy else "→ 与营收匹配")})
+    for key, rkey, name, warn in (
+        ("accounts_rece", "rece_vs_revenue", "应收增速 vs 营收增速", "赊销冲业绩嫌疑,排查"),
+        ("inventory", "inventory_vs_revenue", "存货增速 vs 营收增速", "滞销警报(lynch关键数字⑦)"),
+    ):
+        g = [snap_growth(key, lb) for lb in qs8]
+        yoy, qoq = _chg(g, "%")
+        cur, rv = (g[0] if g else None), (rev_growth(qs8[0]) if qs8 else None)
+        if cur is not None and rv is not None:
+            out.append({"key": rkey, "name": name, "unit": "%", "direction": 0,
+                        "values": g[:4], "yoy": yoy, "qoq": qoq,
+                        "verdict_hint": f"最新季 {cur:.1f}%{'快于' if cur > rv else '慢于'}营收{rv:.1f}%"
+                                        + (f"→ {warn}" if cur > rv else "→ 与营收匹配")})
     return out
 
 
@@ -959,11 +979,13 @@ def build_v21(doc: dict, matrix: dict) -> dict:
         return out
 
     def row(key, name, unit, vals8):
-        """v2.3:vals8=展示期+去年同期(8期)或单值行(≤4期)。values 取展示期,yoy 由 8 期现算。"""
+        """v2.3:vals8=展示期+去年同期(8期)或单值行(≤4期)。values 取展示期,yoy 由 8 期现算。
+        v2.3.1:qoq 也用 8 期全长算(展示序列与去年同期序列恰好首尾相接,最老展示季的环比=vs 去年展示窗前一季)。"""
         n = max(len(vals8) - 4, 0)
         vals = vals8[:n] if n else vals8
+        qoq = _qoq_series(vals8, unit)[:n] if n else _qoq_series(vals, unit)
         return {"key": key, "name": name, "unit": unit, "direction": V21_DIRECTION.get(key, 0),
-                "values": vals, "yoy": _yoy_series8(vals8, unit), "qoq": _qoq_series(vals, unit)}
+                "values": vals, "yoy": _yoy_series8(vals8, unit), "qoq": qoq}
 
     # quarters 元素形如 '2026Q3', period_of→'2026-09-30', [:7]='2026-09';qs8=今年4季+去年4季
     inc = [inc_rows.get(period_of(q)[:7], {}) for q in qs8]
@@ -1083,26 +1105,53 @@ def build_v21(doc: dict, matrix: dict) -> dict:
         row("ebitda_margin", "EBITDA利润率", "%", [ratio(round(eb[i] + da[i], 2) if eb[i] is not None and da[i] is not None else None, inc[i].get("revenue"), pct=True) for i in range(8)]),
     ]
 
-    # ── 综合能力(官方口径, mainind 4期对齐) ──
+    # ── 综合能力(官方口径, mainind 8期窗口对齐) ──
     mi_map = {m.get("period", "")[:7]: m for m in doc.get("mainind") or []}
+    # v2.3.1:ROE 加权系官方个别期缺失(恒力 2025-03-31 ROEJQ/ROEKCJQ 源空,借壳重组期未覆盖)
+    # → 同比基数回退自算"单季年化ROE"(单季归母×4/期末归母权益,口径差=加权vs期末,组注说明)
+    _inc_sorted = sorted((r for r in doc.get("income", []) if r.get("period")),
+                         key=lambda r: r["period"], reverse=True)
+    _np_q = {}
+    for i, r in enumerate(_inc_sorted):
+        if int(r["period"][5:7]) == 3:
+            _np_q[q_label(r["period"])] = r
+        elif i + 1 < len(_inc_sorted):
+            p = _inc_sorted[i + 1]
+            _np_q[q_label(r["period"])] = {k: sub(r.get(k), p.get(k))
+                                           for k in ("parent_netprofit", "deduct_netprofit")}
+
+    def _self_roe(qt, deduct=False):
+        q = _np_q.get(qt) or {}
+        b = bal_rows.get(period_of(qt)[:7]) or {}
+        npf = q.get("deduct_netprofit" if deduct else "parent_netprofit")
+        # 微权益/负权益(|eq|<1亿,借壳壳资源)年化ROE是天文数字(实测松发2025Q1权益-0.19亿→-5250%),
+        # 诚实返回None(同v2.2低基数抑制精神)
+        if npf is None or not b.get("parent_equity") or abs(b["parent_equity"]) < 1:
+            return None
+        return round(npf * 4 / b["parent_equity"] * 100, 2)
+
+    _MI_FALLBACK = {"w_roe": lambda qt: _self_roe(qt), "w_roe_deduct": lambda qt: _self_roe(qt, True)}
     mi_rows = []
     for src, key, name, unit, direction, scale in MAININD_FIELDS:
-        vals, yoy = [], []
-        for qt in qs:
+        vals8 = []
+        for qt in qs8:
             m = mi_map.get(period_of(qt)[:7]) or {}
             v = m.get(src)
-            vals.append(round(v * scale, 2) if isinstance(v, (int, float)) else None)  # scale=乘数(元→亿=1e-8)
-            # 同比: 官方指标接口带全量8期,去年同期可查(下钻弹窗同比列此前恒为--)
-            my = mi_map.get(period_of(f"{int(qt[:4]) - 1}Q{qt[-1]}")[:7]) or {}
-            vy = my.get(src)
+            vals8.append(round(v * scale, 2) if isinstance(v, (int, float)) else None)  # scale=乘数(元→亿=1e-8)
+        r = row(key, name, unit, vals8)
+        r["direction"] = direction
+        # 同比: 官方值优先;ROE 加权系缺失时回退自算(值列保持官方原样,仅基数回填)
+        yoy = []
+        for i in range(max(len(vals8) - 4, 0)):
+            v, vy = vals8[i], vals8[i + 4] if i + 4 < len(vals8) else None
+            if vy is None and key in _MI_FALLBACK and isinstance(v, (int, float)):
+                vy = _MI_FALLBACK[key](qs8[i + 4])
             if isinstance(v, (int, float)) and isinstance(vy, (int, float)):
                 yoy.append(round(v - vy, 2) if unit == "%" else
                            (round((v / vy - 1) * 100, 2) if v > 0 and vy > 0 else None))
             else:
                 yoy.append(None)
-        r = row(key, name, unit, vals)
-        r["direction"] = direction
-        r["yoy"] = yoy
+        r["yoy"] = yoy if yoy else [None] * len(r["values"])
         mi_rows.append(r)
 
     return {"盈利能力·补充": profit_comp, "偿债·补充": debt_comp, "结构占比": struct,

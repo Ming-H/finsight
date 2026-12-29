@@ -449,7 +449,7 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
     ]
     TRANSPOSE_MAX = 4   # ≤4项小组转置为矮卡(季度做行,列数=指标数,多了必溢出);5-8项中组单表入网格;>8项大组拆两半占整行
     GROUP_NOTES = {
-        "综合指标(官方口径 · 报告期累计)": "报告期累计口径,环比=本期vs上期累计(窗口长度不同,看趋势方向为主);同比由官方8期指标现算",
+        "综合指标(官方口径 · 报告期累计)": "报告期累计口径,环比=本期vs上期累计(窗口长度不同,看趋势方向为主);同比由官方12期指标现算,ROE加权系官方个别期缺失时(如借壳重组期)同比基数以自算单季年化ROE回填(口径差=加权vs期末)",
         "营运效率(TTM周转)": "自算=期末余额/单季营收×90;与官方组(平均余额年化)绝对值差约2.3×——重组股基数失真,只看趋势方向",
     }
 
@@ -518,7 +518,8 @@ qs.map((q,i)=>{let y=r.yoy?[...(r.yoy)].reverse()[i]:null,p=r.qoq?[...(r.qoq)].r
 if(p===null||p===undefined){const a=vs[i],b=vs[i-1];if(a!=null&&b!=null)p=(r.unit==='%'?a-b:((a>0&&b>=0.01)?(a/b-1)*100:null));}
 const fm=x=>x===null||x===undefined?'--':(r.unit==='%'?x.toFixed(1)+'%':x.toFixed(2));
 return '<tr><td>'+q+'</td><td>'+fm(vs[i])+'</td><td>'+(y===null||y===undefined?'--':(r.unit==='%'?(y>0?'+':'')+y.toFixed(1)+'pct':(y>0?'+':'')+y.toFixed(1)+'%'))+'</td><td>'+(p===null||p===undefined?'--':(p>0?'+':'')+p.toFixed(1)+'%')+'</td></tr>';}).join('');
-document.getElementById('m-attr').textContent='形态: '+autoAttribution(vs)+(r.verdict_hint?(' | '+r.verdict_hint):'');
+const single=(r.values||[]).length<=2?' | 单值行(时点/估值类,依赖现价市值,无历史序列)':'';
+document.getElementById('m-attr').textContent='形态: '+autoAttribution(vs)+single+(r.verdict_hint?(' | '+r.verdict_hint):'');
 document.getElementById('modal').style.display='flex';
 if(CUR.chart)CUR.chart.dispose();
 CUR.chart=echarts.init(document.getElementById('chart'));
