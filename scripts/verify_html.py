@@ -56,6 +56,13 @@ def verify(html_path: Path) -> int:
         "五区标题齐全": all(k in src for k in ("三大报表", "财务指标", "体检卡", "估值", "非投资建议")),
         "script配对": src.count("<script") == src.count("</script>") == 3,
         "DATA有效": bool(re.search(r'<script id="DATA"[^>]*>\{', src)),
+        # 2026-12-29 修复回归:③难看解压联动(SKILL.md§四:扩张性难看禁止孤立❌)+④⑤灯非空+矩阵混合布局
+        "体检卡③难看解压联动": ("难看解压:扩张性难看" not in src)
+                              or ("⚠️ ③ 会死吗" in src and "❌ ③ 会死吗" not in src),
+        "体检卡④⑤信号灯非空": bool(re.search(r"<td>(?:✅|⚠️|❌|—) ④ 藏雷吗</td>", src))
+                              and bool(re.search(r"<td>(?:✅|⚠️|❌|—) ⑤ 前瞻</td>", src)),
+        "矩阵混合布局": 'class="mgrid"' in src and src.count('class="ttable"') >= 5
+                        and len(re.findall(r'<details[^>]*class="big"', src)) >= 2,
     }
     # 量纲审计(2026-12-29 FCFF曾因元→亿方向反放大亿倍): 按unit值域全行扫描
     _cap = {"亿": 1e5, "%": 1e4, "×": 1e5, "天": 1e5, "元": 1e4}
@@ -111,6 +118,9 @@ def verify(html_path: Path) -> int:
         ("静态·五区标题齐全", static["五区标题齐全"]),
         ("静态·script 3对配对", static["script配对"]),
         ("静态·DATA嵌入有效", static["DATA有效"]),
+        ("静态·③难看解压联动", static["体检卡③难看解压联动"]),
+        ("静态·④⑤信号灯非空", static["体检卡④⑤信号灯非空"]),
+        ("静态·矩阵混合布局", static["矩阵混合布局"]),
         ("初始JS已执行", R.get("init")),
         ("Tab切换(资产负债表)", R.get("tab")),
         ("现金流量表行数≥20", (R.get("cf") or 0) >= 20),
