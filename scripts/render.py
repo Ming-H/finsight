@@ -242,7 +242,8 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF {_f(adv.get('fcf_yi'))} | 利息倍数 
         if v is None or not cap:
             return "--"
         pct = (cap / v - 1) * 100
-        return f'<b class="{"green" if pct < 0 else "red"}">{"低估" if pct < 0 else "高估"} {abs(pct):.0f}%</b>'
+        return (f'当前市值 <b>{_f(cap, 0)}亿</b> → '
+                f'<b class="{"green" if pct < 0 else "red"}">{"低估" if pct < 0 else "高估"} {abs(pct):.0f}%</b>')
 
     sec3 = f"""<div class="card"><h2>③ 估值 <span class="sub">《手把手教你读财报》四法 · 滑杆实时重算(前后端同公式)</span></h2>
 {warn}<div class="valgrid">
