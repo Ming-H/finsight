@@ -54,10 +54,12 @@ details[open] summary{border-left:3px solid #1651bb}
 .btns{display:flex;gap:6px;margin:6px 0}
 .btn{padding:2px 10px;border:1px solid #d0d3d9;border-radius:5px;background:#fff;cursor:pointer;font-size:12px}
 .btn.on{background:#1651bb;color:#fff;border-color:#1651bb}
-.ruler{position:relative;height:56px;margin:14px 6px 4px;background:linear-gradient(to right,#f2f3f5,#fff);border:1px solid #e5e6eb;border-radius:6px}
+.ruler{position:relative;height:64px;margin:14px 6px 4px;background:linear-gradient(to right,#f2f3f5,#fff);border:1px solid #e5e6eb;border-radius:6px}
 .marker{position:absolute;top:0;bottom:0;width:2px;background:#1d2129}
-.marker .tag{position:absolute;top:2px;left:50%;transform:translateX(-50%);font-size:11px;white-space:nowrap}
-.pt{position:absolute;top:38px;width:8px;height:8px;border-radius:50%;transform:translateX(-50%)}
+.marker .tag{position:absolute;top:2px;left:50%;transform:translateX(-50%);font-size:11px;white-space:nowrap;background:#1d2129;color:#fff;padding:0 6px;border-radius:3px}
+.pt{position:absolute;top:44px;width:10px;height:10px;border-radius:50%;transform:translateX(-50%)}
+.pt .ptag{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);font-size:10px;white-space:nowrap;color:#4e5969}
+.bigval{font-size:22px;font-weight:700;color:#1651bb}
 .warnbar{background:#fff7e8;border:1px solid #ffd591;color:#ad6800;padding:8px 12px;border-radius:6px;font-size:13px;margin-bottom:10px}
 /* modal */
 #modal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:center;justify-content:center;z-index:99}
@@ -261,13 +263,14 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF {_f(adv.get('fcf_yi'))} | 利息倍数 
   <p class="muted">折扣表:货币100% 应收80% 存货50% 固定/在建40% 无形30% 商誉0%</p></div>
 <div class="valcard"><h3>股市价值(可比PE)</h3>
   <div class="slider">目标PE <input type="range" id="v_pe" min="5" max="60" step="1" value="{dp['neutral']['target_pe']}" oninput="recalcValuation()"> <span id="v_pe_v">{dp['neutral']['target_pe']}x</span></div>
-  <div>TTM归母 {_fmt_big(inp.get('ttm_parent'))} × <span id="mv_pe">{dp['neutral']['target_pe']}</span> = <b id="mv_v">{_f(mkt['neutral'])}</b><br>对市值: <span id="mv_dev">{dev_html(mkt['neutral'])}</span></div></div>
+  <div>目标市值 <span class="bigval" id="mv_v">{_f(mkt['neutral'], 0)}</span> 亿 <span class="muted">(= TTM归母{_fmt_big(inp.get('ttm_parent'), 0)} × <span id="mv_pe">{dp['neutral']['target_pe']}</span>x,随滑杆变)</span><br>
+  <span id="mv_dev">{dev_html(mkt['neutral'])}</span></div></div>
 <div class="valcard"><h3>EPS × PE</h3>
   <div>TTM EPS <b>{_f(ep.get('ttm_eps'))}</b>元 × 目标PE(联动左卡) = 参考价 <b id="epp_v">{_f(ep['targets']['neutral'])}</b>元 vs 现价 {_f(q.get('price'))}元</div>
   <p class="muted">股价=EPS×PE;参考价高于现价=市场给价低于该PE档</p></div>
 </div>
 <div class="ruler" id="ruler"></div>
-<div class="muted">标尺:各方法当前档位价值点位 vs 当前市值竖线(黑)。估值是区间不是点,假设敏感性比单值重要。</div></div>"""
+<div class="muted">图例:<b>■黑竖线=当前市值(市场事实,不随滑杆变)</b> | <span style="color:#e02e2e">●PE目标</span> <span style="color:#1651bb">●DCF</span> <span style="color:#0a8f4e">●清算</span>(彩点=当前假设下的价值,随滑杆/档位移动) | 黑线在彩点右侧=高估,左侧=低估;估值是区间不是点,假设敏感性比单值重要。</div></div>"""
 
     # ── ④ 纵向对比矩阵 ──
     groups = [
@@ -370,11 +373,11 @@ document.getElementById('mv_dev').innerHTML=md==null?'--':(md<0?'<b class="green
 document.getElementById('epp_v').textContent=IN.total_shares?((IN.ttm_parent/IN.total_shares)*pe).toFixed(2):'--';
 drawRuler(mv,L.val,d?d.ev-(IN.int_debt||0)+(IN.monetary_funds||0):null);}
 function drawRuler(mv,liq,dcfEq){const el=document.getElementById('ruler');const vals=[mv,liq,dcfEq,IN.market_cap].filter(x=>x&&x>0);
-if(!vals.length)return;const lo=Math.min(...vals)*0.9,hi=Math.max(...vals)*1.1;
+if(!vals.length){el.innerHTML='';return;}const lo=Math.min(...vals)*0.9,hi=Math.max(...vals)*1.1;
 const pos=x=>((x-lo)/(hi-lo)*100).toFixed(1);let h='';
-if(IN.market_cap)h+='<div class="marker" style="left:'+pos(IN.market_cap)+'%"><span class="tag">市值'+fmB(IN.market_cap)+'</span></div>';
-const pts=[[liq,'#0a8f4e','清算'],[dcfEq,'#1651bb','DCF'],[mv,'#e02e2e','PE法']];
-for(const[v,c,n]of pts)if(v)h+='<div class="pt" style="left:'+pos(v)+'%;background:'+c+'" title="'+n+' '+fmB(v)+'"></div>';
+if(IN.market_cap)h+='<div class="marker" style="left:'+pos(IN.market_cap)+'%"><span class="tag">当前市值 '+fmB(IN.market_cap)+'</span></div>';
+const pts=[[liq,'#0a8f4e','清算'],[dcfEq,'#1651bb','DCF'],[mv,'#e02e2e','PE目标']];
+for(const[v,c,n]of pts)if(v&&v>0)h+='<div class="pt" style="left:'+pos(v)+'%;background:'+c+'"><span class="ptag">'+n+' '+fmB(v)+'</span></div>';
 el.innerHTML=h;}
 function fmB(x){return x==null?'--':(Math.abs(x)>=1?x.toFixed(0)+'亿':x.toFixed(1)+'亿');}
 recalcValuation();
