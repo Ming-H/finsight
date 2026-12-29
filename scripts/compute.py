@@ -764,7 +764,8 @@ def build_valuation(doc: dict) -> dict:
             dcf_res[tier] = d
     else:
         # 《手把手》:DCF 只适合能持续产生自由现金流的稳定企业;FCF≤0(重资产扩张/预收模式)硬算会得荒谬值
-        dcf_note = f"TTM FCF={ttm_fcf}亿≤0(扩张期/重资产/预收模式),DCF 不适用——《手把手》原文:DCF 只适合持续产生自由现金流的稳定企业;请参考清算价值/股市价值法"
+        fcf_txt = f"{ttm_fcf:.1f}" if isinstance(ttm_fcf, (int, float)) else "--"
+        dcf_note = f"TTM FCF={fcf_txt}亿≤0(扩张期/重资产/预收模式),DCF 不适用——《手把手》:DCF 只适合稳定自由现金流企业,请参考清算/股市价值法"
     liq_res = {tier: liquidation(b0, total_shares, p["liq_scale"]) for tier, p in DEFAULT_PARAMS.items()}
     ttm_eps = round(ttm_parent / total_shares, 4) if total_shares and ttm_parent is not None else None
 

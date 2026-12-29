@@ -39,6 +39,8 @@ td .v{font-weight:600} td .y{font-size:11px;display:block;color:#86909c}
 .cols3 tr:nth-child(even){background:#f7f8fa}
 @media(max-width:900px){.cols3{grid-template-columns:1fr 1fr}}
 @media(max-width:600px){.cols3{grid-template-columns:1fr}}
+/* ①区无数据科目折叠块(4季全空,默认收起) */
+.emptyfold summary{font-size:12px;color:#86909c;font-weight:normal;background:transparent;padding:4px 8px}
 /* 波动色块: 红=改善 绿=恶化(A股惯例), 强度1-3 */
 .u1{background:rgba(224,46,46,.08)} .u2{background:rgba(224,46,46,.18)} .u3{background:rgba(224,46,46,.30)}
 .d1{background:rgba(10,143,78,.08)} .d2{background:rgba(10,143,78,.18)} .d3{background:rgba(10,143,78,.30)}
@@ -50,7 +52,7 @@ details[open] summary{border-left:3px solid #1651bb}
 /* 矩阵混合布局:≤8项小组转置矮卡自动双列,大组占整行 */
 .mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:10px;align-items:start}
 .mgrid details.big{grid-column:1/-1}
-.ttable th.tname{white-space:normal;max-width:120px;font-weight:500;font-size:12px;line-height:1.3}
+.ttable th.tname{white-space:normal;max-width:132px;font-weight:500;font-size:11.5px;line-height:1.3}
 .ttable th.qname{white-space:nowrap}
 .cnt{font-weight:normal;font-size:11px;margin-left:6px}
 /* 宽表拆左右两半并排(①区三表/矩阵大组):行数减半,宽度填满 */
@@ -59,9 +61,13 @@ details[open] summary{border-left:3px solid #1651bb}
 /* 体检卡 */
 .verdict{display:inline-block;width:20px;text-align:center}
 .steps td:first-child{white-space:nowrap}
+.steps td:not(:first-child){white-space:normal}
 /* 估值 */
 .valgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
 .valcard{border:1px solid #e5e6eb;border-radius:8px;padding:12px}
+/* 方法不适用态(FCF≤0时DCF):置灰+控件不可点 */
+.valcard.na{opacity:.55}
+.valcard.na input[type=range],.valcard.na .btn{pointer-events:none}
 .valcard h3{font-size:14px;margin-bottom:6px}
 .slider{display:flex;align-items:center;gap:8px;font-size:12px;margin:6px 0}
 .slider input{flex:1}
@@ -197,21 +203,38 @@ def _reorder_rows(rows, order):
 
 def _detail_tab(tbl_rows, title):
     """①区报表 Tab:科目+当季值(含变化小字)三列并排的无表头紧凑列表(斑马纹)。
-    环比/走势不占列——点击格子下钻弹窗里有完整同比/环比表与柱线组合图"""
+    环比/走势不占列——点击格子下钻弹窗里有完整同比/环比表与柱线组合图。
+    4季全空的科目(半年频附注/未披露)折叠为"无数据科目"收起块,不占扫读视线"""
 
     def _col(sub):
         body = [f'<tr><td>{r["name"]}</td>{_cell(r, 0)}</tr>' for r in sub]
         return f'<table>{"".join(body)}</table>'
 
+    has_data = [r for r in tbl_rows if any(v is not None for v in r["values"])]
+    empty = [r for r in tbl_rows if not any(v is not None for v in r["values"])]
     n = 3
-    size = (len(tbl_rows) + n - 1) // n
-    cols = [tbl_rows[i * size:(i + 1) * size] for i in range(n)]
+    size = (len(has_data) + n - 1) // n
+    cols = [has_data[i * size:(i + 1) * size] for i in range(n)]
+    fold = ""
+    if empty:
+        names = "、".join(r["name"] for r in empty)
+        fold = (f'<details class="emptyfold"><summary>无数据科目({len(empty)}项,近4季均未披露,点击展开名单)</summary>'
+                f'<div class="muted" style="padding:2px 10px">{names}</div></details>')
     return (f'<div class="tabpane" id="pane-{title}"><div class="cols3">'
-            + "".join(_col(c) for c in cols) + '</div></div>')
+            + "".join(_col(c) for c in cols) + '</div>' + fold + '</div>')
 
 
 def _fmt_big(v, nd=1, unit="亿"):
     return f"{v:,.{nd}f}{unit}" if v is not None else "--"
+
+
+def _hints_block(rows):
+    """矩阵组内 verdict_hint 直出(手把手判读提示原先只在下钻弹窗可见,扫读者无从得知)"""
+    items = [(r["name"], r["verdict_hint"]) for r in rows if r.get("verdict_hint")]
+    if not items:
+        return ""
+    lis = "".join(f'<div style="padding:1px 0">· <b>{n}</b>: {h}</div>' for n, h in items)
+    return f'<div class="muted" style="padding:4px 8px">{lis}</div>'
 
 
 def render_html(report: dict) -> str:
@@ -307,7 +330,7 @@ def render_html(report: dict) -> str:
 <tr><td>{step1} ① 赚钱吗</td><td>最新单季归母 <b>{_f(qo.get('value'))}</b> 环比 <b class="{'red' if (qo.get('qoq_pct') or 0)>0 else 'green'}">{_yoy_html(qo.get('qoq_pct'), '亿')}</b></td></tr>
 <tr><td>{step2} ② 真钱吗</td><td>净现比 <b>{_f(npc)}</b> | 收现比 <b>{_f(cr)}</b></td></tr>
 <tr><td>{step3} ③ 会死吗</td><td>现金 <b>{_f(bv('monetary_funds'))}</b> vs 短债 <b>{_f((hh or {}).get('short_debt'))}</b> → 覆盖 <b>{_f(cover)}×</b> {tag3}</td></tr>
-<tr><td>{step4} ④ 藏雷吗</td><td>应收 <b>{_f(bv('accounts_rece'))}</b>(增速 {_yoy_html(ar_yoy, '亿') or '--'} vs 营收 {_yoy_html(rev_yoy, '亿') or '--'}) 存货 <b>{_f(bv('inventory'))}</b> 商誉 <b>{_f(bv('goodwill'))}</b></td></tr>
+<tr><td>{step4} ④ 藏雷吗</td><td>应收 <b>{_f(bv('accounts_rece'))}</b>(增速 {_yoy_html(ar_yoy, '亿') or '--'} vs 营收 {_yoy_html(rev_yoy, '亿') or '--'}) 存货 <b>{_f(bv('inventory'))}</b> 商誉 <b>{_f(bv('goodwill')) if bv('goodwill') is not None else '无'}</b></td></tr>
 <tr><td>{step5} ⑤ 前瞻</td><td>合同负债 <b>{_f(bv('contract_liab'))}</b> 在建/固定 <b>{_f((hh or {}).get('cip_to_fixed_pct'),1)}%</b></td></tr>
 </table><div class="muted">信号灯为 SKILL.md 明文阈值的确定性判定;形态判读(连升/拐点/锯齿)与行业豁免归 Claude。</div>"""
 
@@ -326,7 +349,7 @@ def render_html(report: dict) -> str:
     eng_html = f"""<table>
 <tr><td>{lit('order')} ①订单</td><td>合同负债4季 {'→'.join(f'{v:g}' for v in eo.get('cl_seq', [])) or '--'}亿</td></tr>
 <tr><td>{lit('capacity')} ②产能</td><td>产能弹性 {_f(ec_.get('capacity_multiple'))}×</td></tr>
-<tr><td>{lit('profit')} ③盈利</td><td>毛利率3季连升 {'是' if ep.get('gm_up') else '否'} | 加速度 {_f(ep.get('accel_ppt'),1)}pct{' ⚠低基数' if ep.get('low_base') else ''}</td></tr>
+<tr><td>{lit('profit')} ③盈利</td><td>毛利率3季连升 {'✅' if ep.get('gm_up') else '—'} | 加速度 {_f(ep.get('accel_ppt'),1)}pct{' ⚠低基数' if ep.get('low_base') else ''}</td></tr>
 <tr><td>{lit('ammo')} ④弹药</td><td>资本开支/经营净额 {_f(ea.get('capex_vs_ocf'))}× | 现金可烧 {_f(ea.get('cash_years'),1)}年</td></tr>
 <tr><td>{lit('clean')} ⑤排雷</td><td>净现比 {_f(el.get('npc'))} | 应收增量 {_f(el.get('to_receivable'))}</td></tr>
 </table><p><b>引擎点亮 {eng.get('lit_count',0)}/5</b></p>"""
@@ -368,13 +391,16 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
         return (f'当前市值 <b>{_f(cap, 0)}亿</b> → '
                 f'<b class="{"green" if pct < 0 else "red"}">{"低估" if pct < 0 else "高估"} {abs(pct):.0f}%</b>')
 
+    na = not dres                                   # DCF 不适用(FCF≤0):卡片置灰+控件禁用+输出标"不适用"
+    d_dis = " disabled" if na else ""
+    d_out = lambda v: ("不适用" if na else _f(v))
     sec3 = f"""<div class="card"><h2>④ 估值 <span class="sub">《手把手教你读财报》四法 · 滑杆实时重算(前后端同公式)</span></h2>
 {warn}<div class="valgrid">
-<div class="valcard"><h3>DCF 现金流折现</h3>
-  <div class="slider">折现率 <input type="range" id="v_r" min="5" max="15" step="0.5" value="{dp['neutral']['r']*100}" oninput="recalcValuation()"> <span id="v_r_v">{dp['neutral']['r']*100:.1f}%</span></div>
-  <div class="slider">永续增长 <input type="range" id="v_g2" min="0" max="5" step="0.5" value="{dp['neutral']['g2']*100}" oninput="recalcValuation()"> <span id="v_g2_v">{dp['neutral']['g2']*100:.1f}%</span></div>
-  <div class="btns"><button class="btn" onclick="setTier('pessimistic',this)">悲观</button><button class="btn on" onclick="setTier('neutral',this)">中性</button><button class="btn" onclick="setTier('optimistic',this)">乐观</button></div>
-  <div>EV <b id="dcf_ev">{_f(d_n.get('ev'))}</b> → 股权 <b id="dcf_eq">{_f(d_n.get('equity'))}</b> → 每股 <b id="dcf_ps">{_f(d_n.get('per_share'))}</b>元<br>对市值: <span id="dcf_dev">{dev_html(d_n.get('equity'))}</span></div>
+<div class="valcard{' na' if na else ''}"><h3>DCF 现金流折现{'(不适用)' if na else ''}</h3>
+  <div class="slider">折现率 <input type="range" id="v_r" min="5" max="15" step="0.5" value="{dp['neutral']['r']*100}" oninput="recalcValuation()"{d_dis}> <span id="v_r_v">{dp['neutral']['r']*100:.1f}%</span></div>
+  <div class="slider">永续增长 <input type="range" id="v_g2" min="0" max="5" step="0.5" value="{dp['neutral']['g2']*100}" oninput="recalcValuation()"{d_dis}> <span id="v_g2_v">{dp['neutral']['g2']*100:.1f}%</span></div>
+  <div class="btns"><button class="btn" onclick="setTier('pessimistic',this)"{d_dis}>悲观</button><button class="btn on" onclick="setTier('neutral',this)"{d_dis}>中性</button><button class="btn" onclick="setTier('optimistic',this)"{d_dis}>乐观</button></div>
+  <div>EV <b id="dcf_ev">{d_out(d_n.get('ev'))}</b> → 股权 <b id="dcf_eq">{d_out(d_n.get('equity'))}</b> → 每股 <b id="dcf_ps">{d_out(d_n.get('per_share'))}</b>元<br>对市值: <span id="dcf_dev">{"—" if na else dev_html(d_n.get('equity'))}</span></div>
   <p class="muted">{dcn}</p></div>
 <div class="valcard"><h3>清算价值</h3>
   <div class="slider">折扣缩放 <input type="range" id="v_liq" min="50" max="120" step="5" value="100" oninput="recalcValuation()"> <span id="v_liq_v">100%</span></div>
@@ -451,7 +477,7 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
                     if imp + wor else "")
         secs.append(f'<details open{cls}><summary>{name}({len(rows)}项) {cnt_html}</summary>'
                     f'<div class="muted" style="padding:2px 8px">红=改善 绿=恶化(A股惯例,同比优先·缺失按环比) 深浅=幅度{hint}</div>{note_html}'
-                    f'{tbl}</details>')
+                    f'{tbl}{_hints_block(rows)}</details>')
     sec4 = f"""<div class="card"><h2>② 财务指标(近{len(qs)}季) <span class="sub">{" / ".join(qs)} · 红改善/绿恶化 · 点格子下钻走势与形态</span></h2><div class="mgrid">{''.join(secs)}</div></div>"""
 
     # ── ⑤ 页脚 ──
