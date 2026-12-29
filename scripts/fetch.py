@@ -201,12 +201,34 @@ def secid_of(code: str) -> str:
     return f"1.{code}" if code.startswith(("6", "9")) else f"0.{code}"
 
 
+def _quote_tx(code: str) -> dict:
+    """腾讯行情兜底(第四级):qt.gtimg.cn 批量URL。市值单位已是亿;返回 schema 与 push2 版一致。"""
+    sym = ("sh" if code.startswith(("6", "9")) else "sz") + code.strip()
+    try:
+        req = urllib.request.Request(f"https://qt.gtimg.cn/q={sym}", headers=HEADERS)
+        raw = urllib.request.urlopen(req, timeout=10).read().decode("gbk", "ignore")
+        p = raw.split('"')[1].split("~")
+        if len(p) < 47 or not p[3]:
+            return {}
+
+        def _f(i):
+            try:
+                return float(p[i]) if p[i] else None
+            except ValueError:
+                return None
+        return {"name": p[1], "price": _f(3), "market_cap": _f(45), "float_cap": _f(44),
+                "pe_ttm": _f(39), "pb": _f(46)}
+    except Exception:
+        return {}
+
+
 def fetch_quote(code: str) -> dict:
     """push2 行情:名称/现价/总市值(亿)/流通市值(亿)/PE_TTM/PB。免费无鉴权,失败返回 {} 不阻塞。
 
     注意 push2 字段返回整数缩放:价格×100(f43), PE×100(f162), PB×100(f167);市值单位元(f116/f117)。
     push2 对 Python urllib 有指纹级间歇拒绝(2026-12-29 实测 https RemoteDisconnected/http 502,
-    同 URL curl 全通) → 三级降级: urllib https → urllib http → subprocess curl。
+    同 URL curl 全通) → 四级降级: urllib https → urllib http → subprocess curl → 腾讯。
+    (2026-12-29 12:2x 实测存在 push2+curl 同时挂的网络窗口,腾讯可用)
     """
     secid = secid_of(code.strip())
     path = (f"/api/qt/stock/get?secid={secid}&fields=f43,f58,f116,f117,f162,f167")
@@ -228,18 +250,20 @@ def fetch_quote(code: str) -> dict:
                 stderr=subprocess.DEVNULL, timeout=15).decode("utf-8", "ignore")
             payloads.append(json.loads(raw))
         except Exception:
-            return {}
-    d = (payloads[0] or {}).get("data") or {}
-    if not d:
-        return {}
-    return {
-        "name": d.get("f58"),
-        "price": d.get("f43") / 100 if isinstance(d.get("f43"), (int, float)) else None,
-        "market_cap": d.get("f116") / 1e8 if isinstance(d.get("f116"), (int, float)) else None,
-        "float_cap": d.get("f117") / 1e8 if isinstance(d.get("f117"), (int, float)) else None,
-        "pe_ttm": d.get("f162") / 100 if isinstance(d.get("f162"), (int, float)) else None,
-        "pb": d.get("f167") / 100 if isinstance(d.get("f167"), (int, float)) else None,
-    }
+            payloads = []
+    if payloads:
+        d = (payloads[0] or {}).get("data") or {}
+        if d:
+            return {
+                "name": d.get("f58"),
+                "price": d.get("f43") / 100 if isinstance(d.get("f43"), (int, float)) else None,
+                "market_cap": d.get("f116") / 1e8 if isinstance(d.get("f116"), (int, float)) else None,
+                "float_cap": d.get("f117") / 1e8 if isinstance(d.get("f117"), (int, float)) else None,
+                "pe_ttm": d.get("f162") / 100 if isinstance(d.get("f162"), (int, float)) else None,
+                "pb": d.get("f167") / 100 if isinstance(d.get("f167"), (int, float)) else None,
+            }
+    # ④ 腾讯兜底
+    return _quote_tx(code)
 
 
 def fetch_table(secucode: str, report_name: str, fields: dict, page_size: int = 8) -> list:

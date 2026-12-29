@@ -155,6 +155,8 @@ def render_html(report: dict) -> str:
 
     # ── 页头 ──
     pe = inp.get("pe_ttm_calc") or q.get("pe_ttm")
+    qwarn = ('<div class="warnbar">⚠ 行情取数失败(push2/腾讯均不可达):现价/市值/PE/PB 缺失,估值对照不可用;'
+             '财报数据完整,可稍后重跑 report.py 刷新行情</div>' if not q.get("price") else "")
     head = f"""<h1>{m['name']}({m['code']}) · 三张表速读</h1>
 <div class="muted">最新报告期 <b>{m['latest_period']} {m.get('latest_report_type','')}</b>(披露 {m.get('notice_date','--')}) · 单位:亿元(每股指标为元) · 数据:东方财富F10/push2 · 生成 {m.get('generated_at','')}</div>
 <div class="headrow">
@@ -164,7 +166,7 @@ def render_html(report: dict) -> str:
 <span class="kpi">PB <b>{_f(q.get('pb'),1)}</b></span>
 <span class="kpi">TTM归母 <b>{_fmt_big(inp.get('ttm_parent'))}</b></span>
 <span class="kpi">TTM自由现金流 <b>{_fmt_big(inp.get('ttm_fcf'))}</b></span>
-</div>"""
+</div>{qwarn}"""
 
     # ── ① 当季详读 Tab ──
     tabs = "".join(f'<div class="tab{" on" if i==0 else ""}" onclick="sw(this,{i})" data-i="{i}">{t}</div>'
