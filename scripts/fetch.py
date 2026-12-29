@@ -68,6 +68,21 @@ MAPPING = {
             "staff_salary_payable": "STAFF_SALARY_PAYABLE",
             "surplus_reserve": "SURPLUS_RESERVE",              # 盈余公积
             "special_reserve": "SPECIAL_RESERVE",              # 专项储备
+            # --- v2.1 全科目补充 ---
+            "note_rece": "NOTE_RECE",                              # 应收票据(单列)
+            "finance_rece": "FINANCE_RECE",                        # 应收款项融资
+            "interest_rece": "INTEREST_RECE",                      # 应收利息
+            "dividend_rece": "DIVIDEND_RECE",                      # 应收股利
+            "noncurrent_asset_1y": "NONCURRENT_ASSET_1YEAR",       # 一年内到期的非流动资产
+            "long_equity_invest": "LONG_EQUITY_INVEST",            # 长期股权投资
+            "other_equity_invest": "OTHER_EQUITY_INVEST",          # 其他权益工具投资
+            "defer_tax_asset": "DEFER_TAX_ASSET",                  # 递延所得税资产
+            "defer_tax_liab": "DEFER_TAX_LIAB",                    # 递延所得税负债
+            "long_prepaid": "LONG_PREPAID_EXPENSE",                # 长期待摊费用
+            "minority_equity": "MINORITY_EQUITY",                  # 少数股东权益
+            "other_equity_tool": "OTHER_EQUITY_TOOL",              # 其他权益工具
+            "trade_finliab": "TRADE_FINLIAB",                      # 交易性金融负债
+            "other_noncurrent_liab": "OTHER_NONCURRENT_LIAB",      # 其他非流动负债
         },
     },
     "income": {
@@ -101,6 +116,14 @@ MAPPING = {
             "nonbusiness_income": "NONBUSINESS_INCOME",        # 营业外收入
             "nonbusiness_expense": "NONBUSINESS_EXPENSE",      # 营业外支出
             "diluted_eps": "DILUTED_EPS",
+            # --- v2.1 全科目补充(2026-12-29 全字段实测) ---
+            "asset_impairment_loss": "ASSET_IMPAIRMENT_LOSS",      # 资产减值损失
+            "minority_interest": "MINORITY_INTEREST",              # 少数股东损益
+            "continued_netprofit": "CONTINUED_NETPROFIT",          # 持续经营净利润
+            "discontinued_netprofit": "DISCONTINUED_NETPROFIT",    # 终止经营净利润
+            "total_compre_income": "TOTAL_COMPRE_INCOME",          # 综合收益总额
+            "parent_tci": "PARENT_TCI",                            # 归母综合收益
+            "other_compre_income": "OTHER_COMPRE_INCOME",          # 其他综合收益
         },
     },
     "cashflow": {
@@ -135,6 +158,23 @@ MAPPING = {
             "pay_other_finance": "PAY_OTHER_FINANCE",
             "cce_add": "CCE_ADD",                              # 现金净增加额
             "begin_cce": "BEGIN_CCE",                          # 期初现金
+            # --- v2.1 全科目补充 + 附注(间接法) ---
+            "receive_other_invest": "RECEIVE_OTHER_INVEST",        # 收到其他与投资活动有关现金
+            "pay_other_invest": "PAY_OTHER_INVEST",                # 支付其他与投资活动有关现金
+            "disposal_sub": "DISPOSAL_SUBSIDIARY_OTHER",          # 处置子公司收到的现金净额
+            "obtain_sub": "OBTAIN_SUBSIDIARY_OTHER",              # 取得子公司支付的现金净额
+            # 附注: 折旧摊销与营运资本变动(EBITDA与间接法调节原料)
+            "fa_depr": "FA_IR_DEPR",                              # 固定资产折旧(附注)
+            "ir_depr": "IR_DEPR",                                 # 投资性房地产折旧(附注)
+            "oilgas_depr": "OILGAS_BIOLOGY_DEPR",                 # 油气折耗/生物资产折旧(附注)
+            "ia_amortize": "IA_AMORTIZE",                         # 无形资产摊销(附注)
+            "lpe_amortize": "LPE_AMORTIZE",                       # 长期待摊费用摊销(附注)
+            "useright_amortize": "USERIGHT_ASSET_AMORTIZE",       # 使用权资产折旧(附注)
+            "defer_income_amortize": "DEFER_INCOME_AMORTIZE",     # 递延收益摊销(附注)
+            "asset_impairment_res": "ASSET_IMPAIRMENT",           # 资产减值准备(附注)
+            "inventory_reduce": "INVENTORY_REDUCE",               # 存货的减少(附注)
+            "operate_rece_reduce": "OPERATE_RECE_REDUCE",         # 经营性应收项目的减少(附注)
+            "operate_payable_add": "OPERATE_PAYABLE_ADD",         # 经营性应付项目的增加(附注)
         },
     },
 }
@@ -183,6 +223,23 @@ CN_NAMES = {
     "disposal_long_asset": "处置固定资产无形资产长期资产收到的现金", "invest_pay_cash": "投资支付的现金",
     "receive_other_finance": "收到其他与筹资活动有关现金", "pay_other_finance": "支付其他与筹资活动有关现金",
     "cce_add": "现金及等价物净增加额", "begin_cce": "期初现金及等价物",
+    # v2.1 补充
+    "asset_impairment_loss": "资产减值损失", "minority_interest": "少数股东损益",
+    "continued_netprofit": "持续经营净利润", "discontinued_netprofit": "终止经营净利润",
+    "total_compre_income": "综合收益总额", "parent_tci": "归母综合收益总额", "other_compre_income": "其他综合收益",
+    "note_rece": "应收票据", "finance_rece": "应收款项融资", "interest_rece": "应收利息",
+    "dividend_rece": "应收股利", "noncurrent_asset_1y": "一年内到期的非流动资产",
+    "long_equity_invest": "长期股权投资", "other_equity_invest": "其他权益工具投资",
+    "defer_tax_asset": "递延所得税资产", "defer_tax_liab": "递延所得税负债", "long_prepaid": "长期待摊费用",
+    "minority_equity": "少数股东权益", "other_equity_tool": "其他权益工具",
+    "trade_finliab": "交易性金融负债", "other_noncurrent_liab": "其他非流动负债",
+    "receive_other_invest": "收到其他与投资活动有关现金", "pay_other_invest": "支付其他与投资活动有关现金",
+    "disposal_sub": "处置子公司收到的现金净额", "obtain_sub": "取得子公司支付的现金净额",
+    "fa_depr": "固定资产折旧(附注)", "ir_depr": "投资性房地产折旧(附注)", "oilgas_depr": "油气折耗/生物资产折旧(附注)",
+    "ia_amortize": "无形资产摊销(附注)", "lpe_amortize": "长期待摊摊销(附注)", "useright_amortize": "使用权资产折旧(附注)",
+    "defer_income_amortize": "递延收益摊销(附注)", "asset_impairment_res": "资产减值准备(附注)",
+    "inventory_reduce": "存货的减少(附注)", "operate_rece_reduce": "经营性应收项目的减少(附注)",
+    "operate_payable_add": "经营性应付项目的增加(附注)",
 }
 
 
@@ -199,6 +256,42 @@ def suffix(code: str) -> str:
 def secid_of(code: str) -> str:
     """push2 secid: 1=沪 0=深/北。"""
     return f"1.{code}" if code.startswith(("6", "9")) else f"0.{code}"
+
+
+def fetch_mainindicators(code: str) -> list:
+    """东财 F10 主要指标(RPT_F10_FINANCE_MAINFINADATA, 免费一次调用白得官方口径指标):
+    加权ROE/加权扣非ROE/ROIC/ROA/周转率与天数全家/清算价值比率/FCFF/FCFE/利息保障倍数/
+    单季环比/每股家族。报告期累计口径(与矩阵单季口径区分, 渲染层标注)。失败返回 []。"""
+    secucode = suffix(code.strip())
+    q = urllib.parse.urlencode({
+        "source": "HSF10", "client": "PC", "reportName": "RPT_F10_FINANCE_MAINFINADATA",
+        "columns": "ALL", "filter": f'(SECUCODE="{secucode}")',
+        "pageNumber": 1, "pageSize": 8, "sortColumns": "REPORT_DATE", "sortTypes": -1,
+    }, quote_via=urllib.parse.quote)
+    try:
+        req = urllib.request.Request(f"{BASE}?{q}", headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            rows = ((json.loads(resp.read().decode("utf-8")) or {}).get("result") or {}).get("data") or []
+        return [dict(r, period=(r.get("REPORT_DATE") or "")[:10]) for r in rows]
+    except Exception:
+        return []
+
+
+def fetch_dividend(code: str) -> list:
+    """东财分红明细(RPT_SHAREBONUS_DET, datacenter源): 近8次分红方案。
+    供股息率(近12月派息/现价)与分红率(派息/归母)计算。失败返回 []。"""
+    q = urllib.parse.urlencode({
+        "reportName": "RPT_SHAREBONUS_DET", "columns": "ALL",
+        "filter": f'(SECUCODE="{suffix(code.strip())}")',
+        "pageNumber": 1, "pageSize": 8, "sortColumns": "REPORT_DATE", "sortTypes": -1,
+    }, quote_via=urllib.parse.quote)
+    try:
+        req = urllib.request.Request(f"{BASE}?{q}", headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            rows = ((json.loads(resp.read().decode("utf-8")) or {}).get("result") or {}).get("data") or []
+        return rows
+    except Exception:
+        return []
 
 
 def _quote_tx(code: str) -> dict:
@@ -321,6 +414,8 @@ def fetch_all(code: str) -> dict:
             doc[key] = []
             errors.append(f"{key}: {e}")
     doc["meta"]["quote"] = fetch_quote(code)  # 行情失败返回{},不进 errors
+    doc["mainind"] = fetch_mainindicators(code)  # 主要指标(官方口径现成值)
+    doc["dividend"] = fetch_dividend(code)        # 分红明细(股息率/分红率原料)
     doc["meta"]["errors"] = errors
     return doc
 

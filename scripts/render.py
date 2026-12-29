@@ -272,7 +272,9 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF {_f(adv.get('fcf_yi'))} | 利息倍数 
 <div class="muted">图例:<b>■黑竖线=当前市值(市场事实,不随滑杆变)</b> | <span style="color:#e02e2e">●PE目标</span> <span style="color:#1651bb">●DCF</span> <span style="color:#0a8f4e">●清算</span>(彩点=当前假设下的价值,随滑杆/档位移动) | 黑线在彩点右侧=高估,左侧=低估;估值是区间不是点,假设敏感性比单值重要。</div></div>"""
 
     # ── ④ 纵向对比矩阵 ──
+    v21 = report.get("v21") or {}
     groups = [
+        ("综合能力 · 官方口径(报告期累计,东财主要指标)", v21.get("综合能力(官方口径)", []), True),
         ("衍生 · 盈利能力", dv.get("盈利能力", []), True),
         ("衍生 · 成长能力", dv.get("成长能力", []), True),
         ("衍生 · 现金流质量", dv.get("现金流质量", []), True),
@@ -280,6 +282,11 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF {_f(adv.get('fcf_yi'))} | 利息倍数 
         ("衍生 · 偿债能力", dv.get("偿债能力", []), False),
         ("衍生 · 营运效率", dv.get("营运效率", []), False),
         ("衍生 · 费用结构", dv.get("费用结构", []), False),
+        ("盈利能力 · 补充(报告期累计)", v21.get("盈利能力·补充", []), False),
+        ("偿债 · 补充", v21.get("偿债·补充", []), False),
+        ("结构占比", v21.get("结构占比", []), False),
+        ("估值补充", v21.get("估值补充", []), False),
+        ("现金附注(半年频,仅中报/年报有值)", v21.get("现金附注(半年频)", []), False),
         ("手把手专项", report.get("shoubashou", []), False),
         ("原始 · 利润表(单季)", mx["income"], False),
         ("原始 · 现金流量表(单季)", mx["cashflow"], False),

@@ -816,6 +816,9 @@ def build_report(doc: dict) -> dict:
         "quarters": matrix["quarters"],
         "raw_matrix": matrix,
         "derived": build_derived(doc),
+        "v21": build_v21(doc, matrix),
+        "mainind_raw": doc.get("mainind", [])[:2],
+        "dividend_raw": doc.get("dividend", [])[:8],
         "shoubashou": build_shoubashou(doc),
         "valuation": build_valuation(doc),
         "health_card": {
@@ -829,3 +832,170 @@ def build_report(doc: dict) -> dict:
             "techniques": calc["techniques"],
         },
     }
+
+
+# ══════════════════════════ v2.1 模块:理杏仁对标补充 ══════════════════════════
+
+V21_DIRECTION = {"core_profit": 1, "core_profit_margin": 1, "ebit": 1, "operate_profit_margin": 1,
+                 "effective_tax_rate": -1, "four_fee_ratio": -1, "rd_over_profit": 0,
+                 "nwc": 1, "cash_ratio2": 1, "cur_asset_ratio": 0, "cash_asset_ratio": 0,
+                 "noncur_asset_ratio": 0, "heavy_asset_ratio": 0, "equity_ratio": 1, "cur_liab_ratio": -1,
+                 "ps_ttm": -1, "pe_deduct_ttm": -1, "pb_ex_goodwill": -1, "dividend_yield": 1, "payout_ratio": 0}
+
+# 官方综合组字段配置: (源字段, 行key, 名称, unit, direction, scale)
+MAININD_FIELDS = [
+    ("ROEJQ", "w_roe", "加权ROE(官方)", "%", 1, 1), ("ROEKCJQ", "w_roe_deduct", "加权扣非ROE(官方)", "%", 1, 1),
+    ("ROIC", "w_roic", "ROIC(官方)", "%", 1, 1), ("ZZCJLL", "w_roa", "ROA(官方)", "%", 1, 1),
+    ("QYCS", "w_leverage", "权益乘数(官方)", "×", 0, 1), ("XSMLL", "w_gm", "毛利率(官方,累计)", "%", 1, 1),
+    ("XSJLL", "w_nm", "净利率(官方,累计)", "%", 1, 1), ("LD", "w_current", "流动比率(官方)", "×", 1, 1),
+    ("SD", "w_quick", "速动比率(官方,仅扣存货)", "×", 1, 1), ("XJLLB", "w_cash", "现金比率(官方)", "×", 1, 1),
+    ("GUARD_SPEED_RATIO", "w_guard_quick", "保守速动比率(官方)", "×", 1, 1),
+    ("CHZZTS", "w_inv_days", "存货周转天数(官方)", "天", -1, 1), ("YSZKZZTS", "w_rece_days", "应收周转天数(官方)", "天", -1, 1),
+    ("PAYABLE_TDAYS", "w_pay_days", "应付周转天数(官方)", "天", 1, 1), ("ZZCZZTS", "w_ta_days", "总资产周转天数(官方)", "天", -1, 1),
+    ("OPERATE_CYCLE", "w_cycle", "营业周期(官方)", "天", -1, 1), ("LIQUIDATION_RATIO", "w_liq_ratio", "清算价值比率(官方)", "%", 1, 1),
+    ("INTEREST_DEBT_RATIO", "w_intdebt", "有息负债率(官方)", "%", -1, 1), ("FC_LIABILITIES", "w_cash_curliab", "货币资金/流动负债(官方)", "%", 1, 1),
+    ("CL_TL", "w_curliab_pct", "流动负债占总负债(官方)", "%", -1, 1),
+    ("FCFF_FORWARD", "w_fcff", "FCFF企业自由现金流(官方)", "亿", 1, 1e-8), ("FCFF_BACK", "w_fcfe", "FCFE股权自由现金流(官方)", "亿", 1, 1e-8),
+    ("INTSTCOVRATE", "w_int_cover", "利息保障倍数(官方)", "×", 1, 1),
+    ("DJD_TOI_QOQ", "w_rev_qoq", "单季营收环比(官方)", "%", 1, 1), ("DJD_DPNP_QOQ", "w_np_qoq", "单季归母环比(官方)", "%", 1, 1),
+    ("MGZBGJ", "w_ps_capital", "每股资本公积(官方)", "元", 0, 1), ("MGWFPLR", "w_ps_undist", "每股未分配利润(官方)", "元", 1, 1),
+    ("MGJYXJJE", "w_ps_ocf", "每股经营现金流(官方,累计)", "元", 1, 1),
+]
+
+NOTE_FIELDS = [("fa_depr", "固定资产折旧"), ("ir_depr", "投资性房地产折旧"), ("oilgas_depr", "油气折耗/生物资产折旧"),
+               ("ia_amortize", "无形资产摊销"), ("lpe_amortize", "长期待摊费用摊销"), ("useright_amortize", "使用权资产折旧"),
+               ("defer_income_amortize", "递延收益摊销"), ("asset_impairment_res", "资产减值准备"),
+               ("inventory_reduce", "存货的减少"), ("operate_rece_reduce", "经营性应收项目的减少"), ("operate_payable_add", "经营性应付项目的增加")]
+
+
+def build_v21(doc: dict, matrix: dict) -> dict:
+    """v2.1 理杏仁对标补充组。口径注意: 衍生补充/附注/官方组均为**报告期累计或时点口径**
+    (与矩阵单季口径互补, 理杏仁同款); 附注仅半年报/年报有值(半年频,诚实缺省)。"""
+    qs = matrix["quarters"]
+    inc_rows = {r["period"][:7]: r for r in doc.get("income", []) if r.get("period")}
+    bal_rows = {r["period"][:7]: r for r in doc.get("balance", []) if r.get("period")}
+    cf_rows = {r["period"][:7]: r for r in doc.get("cashflow", []) if r.get("period")}
+
+    def row(key, name, unit, vals):
+        return {"key": key, "name": name, "unit": unit, "direction": V21_DIRECTION.get(key, 0),
+                "values": vals, "yoy": [None] * len(vals), "qoq": [None] * len(vals)}
+
+    inc = [inc_rows.get(q[:7], {}) for q in qs]      # qs是qlabel(如2026Q3)→[:7]='2026Q3'
+    bal = [bal_rows.get(q[:7], {}) for q in qs]
+    cf = [cf_rows.get(q[:7], {}) for q in qs]
+    # quarters 元素形如 '2026Q3', period_of→'2026-09-30', [:7]='2026-09'——修正: 用 period_of 映射
+    inc = [inc_rows.get(period_of(q)[:7], {}) for q in qs]
+    bal = [bal_rows.get(period_of(q)[:7], {}) for q in qs]
+    cf = [cf_rows.get(period_of(q)[:7], {}) for q in qs]
+
+    def _r2(x):
+        return round(x, 2) if isinstance(x, (int, float)) else None
+
+    # ── 盈利能力·补充(累计) ──
+    def core_profit(i):
+        r, tc = inc[i].get("revenue"), inc[i].get("total_operate_cost")
+        if r is None or tc is None:
+            return None
+        return round(r - tc + (inc[i].get("other_income") or 0) - abs(inc[i].get("asset_impairment_loss") or 0), 2)
+    def ebit(i):
+        tp, fe = inc[i].get("total_profit"), inc[i].get("finance_expense")
+        return round(tp + fe, 2) if tp is not None and fe is not None else None
+    def four_fee(i):
+        parts = [x for x in (inc[i].get("sale_expense"), inc[i].get("manage_expense"),
+                             inc[i].get("finance_expense"), inc[i].get("research_expense")) if x is not None]
+        return round(sum(parts), 4) if parts else None
+    core = [core_profit(i) for i in range(4)]
+    profit_comp = [
+        row("core_profit", "核心利润(累计)", "亿", core),
+        row("core_profit_margin", "核心利润率", "%", [_r2((core[i] or 0) * 100 / inc[i]["revenue"]) if core[i] is not None and inc[i].get("revenue") else None for i in range(4)]),
+        row("ebit", "EBIT息税前利润(累计)", "亿", [ebit(i) for i in range(4)]),
+        row("operate_profit_margin", "营业利润率", "%", [ratio(inc[i].get("operate_profit"), inc[i].get("revenue"), pct=True) for i in range(4)]),
+        row("effective_tax_rate", "有效税率", "%", [ratio(inc[i].get("income_tax"), inc[i].get("total_profit"), pct=True) for i in range(4)]),
+        row("four_fee_ratio", "总营业费用率(四费)", "%", [ratio(four_fee(i), inc[i].get("revenue"), pct=True) for i in range(4)]),
+        row("rd_over_profit", "研发费占利润总额", "%", [ratio(inc[i].get("research_expense"), inc[i].get("total_profit"), pct=True) for i in range(4)]),
+    ]
+
+    # ── 偿债·补充(时点) ──
+    debt_comp = [
+        row("nwc", "净营运资本(流动-流动负债)", "亿", [_r2((bal[i].get("total_current_assets") or 0) - (bal[i].get("total_current_liab") or 0)) if bal[i].get("total_current_assets") is not None else None for i in range(4)]),
+        row("cash_ratio2", "现金比率(货币/流动负债)", "×", [ratio(bal[i].get("monetary_funds"), bal[i].get("total_current_liab")) for i in range(4)]),
+    ]
+
+    # ── 结构占比(时点) ──
+    struct = [
+        row("cur_asset_ratio", "流动资产/总资产", "%", [ratio(bal[i].get("total_current_assets"), bal[i].get("total_assets"), pct=True) for i in range(4)]),
+        row("cash_asset_ratio", "货币资金/总资产", "%", [ratio(bal[i].get("monetary_funds"), bal[i].get("total_assets"), pct=True) for i in range(4)]),
+        row("noncur_asset_ratio", "非流动资产/总资产", "%", [ratio(bal[i].get("total_noncurrent_assets"), bal[i].get("total_assets"), pct=True) for i in range(4)]),
+        row("heavy_asset_ratio", "重资产占比(固定+在建)", "%", [ratio(round((bal[i].get("fixed_asset") or 0) + (bal[i].get("cip") or 0), 2) if bal[i].get("fixed_asset") is not None else None, bal[i].get("total_assets"), pct=True) for i in range(4)]),
+        row("equity_ratio", "股东权益/总资产", "%", [ratio(bal[i].get("total_equity"), bal[i].get("total_assets"), pct=True) for i in range(4)]),
+        row("cur_liab_ratio", "流动负债/总负债", "%", [ratio(bal[i].get("total_current_liab"), bal[i].get("total_liabilities"), pct=True) for i in range(4)]),
+    ]
+
+    # ── 估值补充 ──
+    val = build_valuation(doc)["inputs"]
+    q = (doc.get("meta", {}).get("quote") or {})
+    cap = val.get("market_cap")
+    def _ttm(key):
+        r = next((x for x in matrix["income"] if x["key"] == key), None)
+        return round(sum(v or 0 for v in r["values"]), 2) if r else None
+    ttm_rev = _ttm("revenue")
+    ttm_deduct = _ttm("deduct_netprofit")
+    b0 = bal[0]
+    bv_ex_gw = round((b0.get("parent_equity") or 0) - (b0.get("goodwill") or 0), 2) if b0.get("parent_equity") is not None else None
+    # 股息率: 近12月派息/现价; 分红率: 近12月派息总额/TTM归母
+    div_yield = div_payout = None
+    dv = doc.get("dividend") or []
+    if dv and q.get("price"):
+        from datetime import datetime, timedelta
+        now = datetime.now()
+        for d in dv:
+            try:
+                rd = datetime.strptime((d.get("REPORT_DATE") or "")[:10], "%Y-%m-%d")
+            except ValueError:
+                continue
+            if now - rd <= timedelta(days=365):
+                per_share = (d.get("PRETAX_BONUS_RMB") or 0) / 10
+                div_yield = round(per_share / q["price"] * 100, 2)
+                if val.get("ttm_parent"):
+                    total = per_share * (val.get("total_shares") or 0)
+                    div_payout = round(total / val["ttm_parent"] * 100, 2)
+                break
+    val_comp = [
+        row("ps_ttm", "PS(市值/TTM营收)", "×", [ratio(cap, ttm_rev) if cap and ttm_rev else None]),
+        row("pe_deduct_ttm", "PE-TTM(扣非)", "×", [ratio(cap, ttm_deduct) if cap and ttm_deduct else None]),
+        row("pb_ex_goodwill", "PB(不含商誉)", "×", [ratio(cap, bv_ex_gw) if cap and bv_ex_gw else None]),
+        row("dividend_yield", "股息率(近12月)", "%", [div_yield]),
+        row("payout_ratio", "分红率(近12月/TTM归母)", "%", [div_payout]),
+    ]
+
+    # ── 现金附注(半年频, 累计口径) + EBITDA ──
+    note_rows = []
+    for key, name in NOTE_FIELDS:
+        vals = [_r2(cf[i].get(key)) if isinstance(cf[i].get(key), (int, float)) else (round(cf[i][key] / 1e8, 2) if cf[i].get(key) and abs(cf[i][key]) > 1e6 else cf[i].get(key)) for i in range(4)]
+        note_rows.append(row(key, f"{name}(附注)", "亿", vals))
+    def da_total(i):
+        parts = [cf[i].get(k) for k in ("fa_depr", "ir_depr", "oilgas_depr", "ia_amortize", "lpe_amortize", "useright_amortize")]
+        return round(sum(p for p in parts if p is not None), 2) if any(p is not None for p in parts) else None
+    da = [da_total(i) for i in range(4)]
+    eb = [ebit(i) for i in range(4)]
+    note_rows += [
+        row("da_total", "折旧摊销合计(附注)", "亿", da),
+        row("ebitda", "EBITDA(EBIT+折旧摊销)", "亿", [round(eb[i] + da[i], 2) if eb[i] is not None and da[i] is not None else None for i in range(4)]),
+        row("ebitda_margin", "EBITDA利润率", "%", [ratio(round(eb[i] + da[i], 2) if eb[i] is not None and da[i] is not None else None, inc[i].get("revenue"), pct=True) for i in range(4)]),
+    ]
+
+    # ── 综合能力(官方口径, mainind 4期对齐) ──
+    mi_map = {m.get("period", "")[:7]: m for m in doc.get("mainind") or []}
+    mi_rows = []
+    for src, key, name, unit, direction, scale in MAININD_FIELDS:
+        vals = []
+        for qt in qs:
+            m = mi_map.get(period_of(qt)[:7]) or {}
+            v = m.get(src)
+            vals.append(round(v / scale, 2) if isinstance(v, (int, float)) else None)
+        r = row(key, name, unit, vals)
+        r["direction"] = direction
+        mi_rows.append(r)
+
+    return {"盈利能力·补充": profit_comp, "偿债·补充": debt_comp, "结构占比": struct,
+            "估值补充": val_comp, "现金附注(半年频)": note_rows, "综合能力(官方口径)": mi_rows}
