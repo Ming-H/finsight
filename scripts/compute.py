@@ -992,7 +992,7 @@ def build_v21(doc: dict, matrix: dict) -> dict:
         for qt in qs:
             m = mi_map.get(period_of(qt)[:7]) or {}
             v = m.get(src)
-            vals.append(round(v / scale, 2) if isinstance(v, (int, float)) else None)
+            vals.append(round(v * scale, 2) if isinstance(v, (int, float)) else None)  # scale=乘数(元→亿=1e-8)
         r = row(key, name, unit, vals)
         r["direction"] = direction
         mi_rows.append(r)

@@ -57,6 +57,32 @@ def verify(html_path: Path) -> int:
         "script配对": src.count("<script") == src.count("</script>") == 3,
         "DATA有效": bool(re.search(r'<script id="DATA"[^>]*>\{', src)),
     }
+    # 量纲审计(2026-12-29 FCFF曾因元→亿方向反放大亿倍): 按unit值域全行扫描
+    _cap = {"亿": 1e5, "%": 1e4, "×": 1e5, "天": 1e5, "元": 1e4}
+    _bad = []
+    try:
+        _d = json.loads(re.search(r'<script id="DATA"[^>]*>(\{.*?\})</script>', src, re.S).group(1))
+        _buckets = []
+        for _v in (_d.get("v21") or {}).values():
+            _buckets.append(_v)
+        for _v in (_d.get("raw_matrix") or {}).values():
+            if isinstance(_v, list):
+                _buckets.append(_v)
+        for _v in (_d.get("derived") or {}).values():
+            _buckets.append(_v)
+        _buckets.append(_d.get("shoubashou") or [])
+        for _rows in _buckets:
+            for _r in _rows:
+                if not isinstance(_r, dict):
+                    continue
+                for _i, _v2 in enumerate(_r.get("values") or []):
+                    if isinstance(_v2, (int, float)) and abs(_v2) > _cap.get(_r.get("unit", ""), 1e6):
+                        _bad.append(f"{_r['key']}({_r.get('unit')})={_v2:,.0f}")
+        static["量纲审计(全指标值域)"] = not _bad
+    except Exception as _e:
+        static["量纲审计(全指标值域)"] = False
+    if _bad:
+        print("  量纲异常:", _bad[:6])
     # 注入(关键: rpartition 从右取真 </body>)
     steps_js = "\n".join(
         f"try{{ {code} }}catch(e){{ ERR.push('{name}: '+e.message); }}" for name, code in INJECT_STEPS)
