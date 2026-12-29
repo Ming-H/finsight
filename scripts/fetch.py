@@ -16,7 +16,8 @@ from datetime import datetime
 BASE = "https://datacenter-web.eastmoney.com/api/data/v1/get"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"}
 
-# 统一 schema:标准名 -> F10 字段名。核心 13 字段 + 分析有用的扩展字段(全部实测非空)。
+# 统一 schema:标准名 -> F10 字段名。v2 全科目(字段名 2026-12-29 恒力重工实测非空核对;
+# 拿不准/恒为空的字段不进——宁缺勿错)。
 MAPPING = {
     "balance": {
         "reportName": "RPT_F10_FINANCE_GBALANCE",
@@ -54,6 +55,19 @@ MAPPING = {
             "total_liabilities": "TOTAL_LIABILITIES",
             "total_equity": "TOTAL_EQUITY",
             "parent_equity": "TOTAL_PARENT_EQUITY",
+            # --- v2 全科目补充(2026-12-29 实测) ---
+            "note_accounts_rece": "NOTE_ACCOUNTS_RECE",        # 应收票据及账款
+            "other_rece": "TOTAL_OTHER_RECE",                  # 其他应收款
+            "other_current_asset": "OTHER_CURRENT_ASSET",      # 其他流动资产
+            "other_noncurrent_asset": "OTHER_NONCURRENT_ASSET",
+            "total_noncurrent_assets": "TOTAL_NONCURRENT_ASSETS",
+            "other_current_liab": "OTHER_CURRENT_LIAB",
+            "long_payable": "LONG_PAYABLE",                    # 长期应付款
+            "predict_liab": "PREDICT_LIAB",                    # 预计负债
+            "tax_payable": "TAX_PAYABLE",                      # 应交税费
+            "staff_salary_payable": "STAFF_SALARY_PAYABLE",
+            "surplus_reserve": "SURPLUS_RESERVE",              # 盈余公积
+            "special_reserve": "SPECIAL_RESERVE",              # 专项储备
         },
     },
     "income": {
@@ -76,6 +90,17 @@ MAPPING = {
             "invest_income": "INVEST_INCOME",
             "other_income": "OTHER_INCOME",            # 政府补助常在此
             "basic_eps": "BASIC_EPS",
+            # --- v2 全科目补充 ---
+            "total_operate_cost": "TOTAL_OPERATE_COST",        # 营业总成本
+            "operate_tax_add": "OPERATE_TAX_ADD",              # 税金及附加
+            "interest_expense": "FE_INTEREST_EXPENSE",         # 利息费用(财务费用明细)
+            "interest_income": "FE_INTEREST_INCOME",           # 利息收入
+            "fairvalue_change": "FAIRVALUE_CHANGE_INCOME",     # 公允价值变动
+            "asset_disposal_income": "ASSET_DISPOSAL_INCOME",  # 资产处置收益
+            "credit_impairment": "CREDIT_IMPAIRMENT_INCOME",   # 信用减值损失
+            "nonbusiness_income": "NONBUSINESS_INCOME",        # 营业外收入
+            "nonbusiness_expense": "NONBUSINESS_EXPENSE",      # 营业外支出
+            "diluted_eps": "DILUTED_EPS",
         },
     },
     "cashflow": {
@@ -96,8 +121,68 @@ MAPPING = {
             "dividend_interest_paid": "ASSIGN_DIVIDEND_PORFIT",
             "fx_effect": "RATE_CHANGE_EFFECT",
             "end_cce": "END_CCE",
+            # --- v2 全科目补充 ---
+            "total_operate_inflow": "TOTAL_OPERATE_INFLOW",    # 经营流入合计
+            "total_operate_outflow": "TOTAL_OPERATE_OUTFLOW",
+            "receive_other_operate": "RECEIVE_OTHER_OPERATE",
+            "pay_staff_cash": "PAY_STAFF_CASH",                # 支付职工现金
+            "pay_all_tax": "PAY_ALL_TAX",                      # 支付各项税费
+            "pay_other_operate": "PAY_OTHER_OPERATE",
+            "withdraw_invest": "WITHDRAW_INVEST",              # 收回投资现金
+            "disposal_long_asset": "DISPOSAL_LONG_ASSET",      # 处置长期资产(资产变卖探测)
+            "invest_pay_cash": "INVEST_PAY_CASH",
+            "receive_other_finance": "RECEIVE_OTHER_FINANCE",
+            "pay_other_finance": "PAY_OTHER_FINANCE",
+            "cce_add": "CCE_ADD",                              # 现金净增加额
+            "begin_cce": "BEGIN_CCE",                          # 期初现金
         },
     },
+}
+
+# 字段 -> 中文名(v2 HTML 呈现用;与 MAPPING 保持同步,tests/test_fetch_mapping.py 校验齐全)
+CN_NAMES = {
+    # 利润表
+    "revenue": "营业总收入", "operate_cost": "营业成本", "parent_netprofit": "归母净利润",
+    "deduct_netprofit": "扣非归母净利润", "netprofit": "净利润", "operate_profit": "营业利润",
+    "total_profit": "利润总额", "income_tax": "所得税费用", "research_expense": "研发费用",
+    "sale_expense": "销售费用", "manage_expense": "管理费用", "finance_expense": "财务费用",
+    "invest_income": "投资收益", "other_income": "其他收益", "basic_eps": "基本EPS(元)",
+    "total_operate_cost": "营业总成本", "operate_tax_add": "税金及附加",
+    "interest_expense": "利息费用", "interest_income": "利息收入",
+    "fairvalue_change": "公允价值变动", "asset_disposal_income": "资产处置收益",
+    "credit_impairment": "信用减值损失", "nonbusiness_income": "营业外收入",
+    "nonbusiness_expense": "营业外支出", "diluted_eps": "稀释EPS(元)",
+    # 资产负债表
+    "monetary_funds": "货币资金", "short_loan": "短期借款", "noncurrent_liab_1y": "一年内到期非流动负债",
+    "long_loan": "长期借款", "accounts_rece": "应收账款", "inventory": "存货",
+    "contract_liab": "合同负债", "contract_asset": "合同资产", "cip": "在建工程",
+    "fixed_asset": "固定资产", "intangible_asset": "无形资产", "goodwill": "商誉",
+    "prepayment": "预付款项", "note_payable": "应付票据", "accounts_payable": "应付账款",
+    "notes_accounts_payable": "应付票据及账款", "other_payable": "其他应付款",
+    "lease_liab": "租赁负债", "useright_asset": "使用权资产", "trade_finasset": "交易性金融资产",
+    "defer_income": "递延收益", "unassign_profit": "未分配利润", "capital_reserve": "资本公积",
+    "share_capital": "股本", "total_current_assets": "流动资产合计", "total_current_liab": "流动负债合计",
+    "total_noncurrent_liab": "非流动负债合计", "total_assets": "资产总计",
+    "total_liabilities": "负债合计", "total_equity": "所有者权益合计", "parent_equity": "归母股东权益",
+    "note_accounts_rece": "应收票据及账款", "other_rece": "其他应收款",
+    "other_current_asset": "其他流动资产", "other_noncurrent_asset": "其他非流动资产",
+    "total_noncurrent_assets": "非流动资产合计", "other_current_liab": "其他流动负债",
+    "long_payable": "长期应付款", "predict_liab": "预计负债", "tax_payable": "应交税费",
+    "staff_salary_payable": "应付职工薪酬", "surplus_reserve": "盈余公积", "special_reserve": "专项储备",
+    # 现金流量表
+    "sales_cash": "销售商品提供劳务收到的现金", "operate_cash_net": "经营活动现金流净额",
+    "capex_cash": "购建固定资产等资本开支", "invest_cash_net": "投资活动现金流净额",
+    "finance_cash_net": "筹资活动现金流净额", "buy_services_cash": "购买商品接受劳务支付的现金",
+    "tax_refund_cash": "收到的税费返还", "receive_loan": "取得借款收到的现金",
+    "pay_debt": "偿还债务支付的现金", "accept_invest": "吸收投资收到的现金",
+    "dividend_interest_paid": "分配股利利润或偿付利息", "fx_effect": "汇率变动对现金的影响",
+    "end_cce": "期末现金及等价物", "total_operate_inflow": "经营活动现金流入小计",
+    "total_operate_outflow": "经营活动现金流出小计", "receive_other_operate": "收到其他与经营活动有关现金",
+    "pay_staff_cash": "支付给职工以及为职工支付的现金", "pay_all_tax": "支付的各项税费",
+    "pay_other_operate": "支付其他与经营活动有关现金", "withdraw_invest": "收回投资收到的现金",
+    "disposal_long_asset": "处置固定资产无形资产长期资产收到的现金", "invest_pay_cash": "投资支付的现金",
+    "receive_other_finance": "收到其他与筹资活动有关现金", "pay_other_finance": "支付其他与筹资活动有关现金",
+    "cce_add": "现金及等价物净增加额", "begin_cce": "期初现金及等价物",
 }
 
 
@@ -109,6 +194,52 @@ def suffix(code: str) -> str:
     if code.startswith(("4", "8")):
         return f"{code}.BJ"
     return code
+
+
+def secid_of(code: str) -> str:
+    """push2 secid: 1=沪 0=深/北。"""
+    return f"1.{code}" if code.startswith(("6", "9")) else f"0.{code}"
+
+
+def fetch_quote(code: str) -> dict:
+    """push2 行情:名称/现价/总市值(亿)/流通市值(亿)/PE_TTM/PB。免费无鉴权,失败返回 {} 不阻塞。
+
+    注意 push2 字段返回整数缩放:价格×100(f43), PE×100(f162), PB×100(f167);市值单位元(f116/f117)。
+    push2 对 Python urllib 有指纹级间歇拒绝(2026-12-29 实测 https RemoteDisconnected/http 502,
+    同 URL curl 全通) → 三级降级: urllib https → urllib http → subprocess curl。
+    """
+    secid = secid_of(code.strip())
+    path = (f"/api/qt/stock/get?secid={secid}&fields=f43,f58,f116,f117,f162,f167")
+    payloads = []
+    # ① urllib https ② urllib http ③ subprocess curl
+    for base in (f"https://push2.eastmoney.com{path}", f"http://push2.eastmoney.com{path}"):
+        try:
+            req = urllib.request.Request(base, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                payloads.append(json.loads(resp.read().decode("utf-8")))
+                break
+        except Exception:
+            continue
+    if not payloads:
+        try:
+            import subprocess
+            raw = subprocess.check_output(
+                ["curl", "-s", "-m", "10", f"https://push2.eastmoney.com{path}"],
+                stderr=subprocess.DEVNULL, timeout=15).decode("utf-8", "ignore")
+            payloads.append(json.loads(raw))
+        except Exception:
+            return {}
+    d = (payloads[0] or {}).get("data") or {}
+    if not d:
+        return {}
+    return {
+        "name": d.get("f58"),
+        "price": d.get("f43") / 100 if isinstance(d.get("f43"), (int, float)) else None,
+        "market_cap": d.get("f116") / 1e8 if isinstance(d.get("f116"), (int, float)) else None,
+        "float_cap": d.get("f117") / 1e8 if isinstance(d.get("f117"), (int, float)) else None,
+        "pe_ttm": d.get("f162") / 100 if isinstance(d.get("f162"), (int, float)) else None,
+        "pb": d.get("f167") / 100 if isinstance(d.get("f167"), (int, float)) else None,
+    }
 
 
 def fetch_table(secucode: str, report_name: str, fields: dict, page_size: int = 8) -> list:
@@ -165,6 +296,7 @@ def fetch_all(code: str) -> dict:
         except Exception as e:
             doc[key] = []
             errors.append(f"{key}: {e}")
+    doc["meta"]["quote"] = fetch_quote(code)  # 行情失败返回{},不进 errors
     doc["meta"]["errors"] = errors
     return doc
 
