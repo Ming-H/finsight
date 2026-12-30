@@ -264,3 +264,29 @@ def test_v24_emp_per_capita():
     M = build_matrix(doc)
     ttm_rev = sum(next(r for r in M["income"] if r["key"] == "revenue")["values"])
     assert abs(grp["rev_per_capita"]["values"][0] - ttm_rev * 1e8 / 100 / 1e4) < 0.01  # 公式接线正确
+
+
+# ── 10. v2.5 ①区YTD口径 ──
+
+def test_v25_flow_rows_have_ytd():
+    M = build_matrix(json.load(open(Path(__file__).parent / "fixtures" / "minimal_doc.json")))
+    rev = next(r for r in M["income"] if r["key"] == "revenue")
+    assert rev["ytd"] == 50 + 40 + 30          # fixture 今年 Q1-Q3 单季和
+    assert abs(rev["ytd_yoy"] - 33.33) < 0.5   # 120 vs 去年Q1-Q3单季和(25+25+40=90)
+    # 时点行不得有 ytd
+    assert all("ytd" not in r for r in M["balance"])
+    assert "ytd" not in next(r for r in M["cashflow"] if r["key"] == "end_cce")
+
+
+def test_v25_cell_ytd_and_drill_line_fixed():
+    import render as rp
+    row = {"key": "revenue", "name": "营收", "unit": "亿", "direction": 1,
+           "values": [50.0], "yoy": [111.7], "ytd": 120.0, "ytd_yoy": 111.7}
+    html = rp._cell_ytd(row)
+    assert "120.00" in html and "+111.7%" in html
+    # 无 ytd 的时点行退回单季
+    row2 = {"key": "monetary_funds", "name": "货币资金", "unit": "亿", "direction": 0,
+            "values": [50.0], "yoy": [25.0]}
+    assert "50.00" in rp._cell_ytd(row2)
+    src = Path(rp.__file__).read_text(encoding="utf-8")
+    assert "yname='环比'" not in src          # drill 折线固定同比,不再回退环比

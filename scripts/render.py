@@ -116,6 +116,7 @@ COST_KEYS = {
     "nonbusiness_expense", "income_tax",
 }
 _REV_YOY = []     # 各列营收同比基准(%;render_html 渲染前注入,单进程单卡安全)
+_REV_YOY_YTD = []  # ①区用:营收年初至今累计同比基准(v2.5,render_html 注入)
 
 
 def _cell(row, col):
@@ -148,6 +149,36 @@ def _cell(row, col):
     ytxt = _yoy_html(chg, u)
     return (f'<td class="clickable{cls}" onclick="drill(\'{row["key"]}\',{col})">'
             f'<span class="v">{val}</span><span class="y">{ytxt}</span></td>')
+
+
+def _cell_ytd(row):
+    """①区YTD格子(v2.5): 值=今年年初至今累计流量, 小字与染色=累计同比(vs 去年同期截至同月);
+    成本费用类相对"营收YTD同比"判据(同②区相对逻辑的累计版)。
+    行无 ytd 字段(资产负债表/cce 时点行)→ 退回单季 _cell(row,0) 时点呈现。"""
+    if "ytd" not in row:
+        return _cell(row, 0)
+    v, u, d = row.get("ytd"), row["unit"], row.get("direction", 0)
+    chg = row.get("ytd_yoy")
+    cls = ""
+    if row["key"] in COST_KEYS:
+        ref = _REV_YOY_YTD[0] if _REV_YOY_YTD else None
+        if chg is not None and ref is not None and abs(chg - ref) >= 2:
+            improve = chg < ref
+            mag = min(3, 1 + int(abs(chg - ref) // 15))
+            cls = f" {'u' if improve else 'd'}{mag}"
+    elif chg is not None and d != 0 and abs(chg) >= 2:
+        improve = (chg > 0) if d == 1 else (chg < 0)
+        mag = min(3, 1 + int(abs(chg) // 15))
+        cls = f" {'u' if improve else 'd'}{mag}"
+    val = _f(v)
+    if u == "%" and v is not None:
+        val = f"{v:.1f}%"
+    elif u == "×" and v is not None:
+        val = f"{v:.2f}×"
+    elif u == "元" and v is not None:
+        val = f"{v:.2f}"
+    return (f'<td class="clickable{cls}" onclick="drill(\'{row["key"]}\',0)">'
+            f'<span class="v">{val}</span><span class="y">{_yoy_html(chg, u)}</span></td>')
 
 
 def _matrix_table(rows, quarters):
@@ -248,9 +279,10 @@ def render_html(report: dict) -> str:
     q = m.get("quote") or {}
     qs = report["quarters"]
     mx = report["raw_matrix"]
-    global _REV_YOY   # 成本费用类染色的营收增速基准(v2.3.5,按列)
+    global _REV_YOY, _REV_YOY_YTD   # 成本费用类染色基准:②区单季/①区YTD(v2.5)
     _rev_row = next((r for r in mx["income"] if r["key"] == "revenue"), None)
     _REV_YOY = (_rev_row.get("yoy") or []) if _rev_row else []
+    _REV_YOY_YTD = [(_rev_row or {}).get("ytd_yoy")] if _rev_row else []
     dv = report["derived"]
     val = report["valuation"]
     hc = report["health_card"]
@@ -288,7 +320,7 @@ def render_html(report: dict) -> str:
     panes = (_detail_tab(mx["income"], "inc")
              + _detail_tab(mx["balance"], "bal")
              + _detail_tab(mx["cashflow"], "cf"))
-    sec1 = f"""<div class="card"><h2>① 当季详读 <span class="sub">单季口径(资产负债表为时点数) · 格内小字与染色=同比(资产负债表为对上年同季末) · <b style="color:#e02e2e">红=同比改善</b> <b style="color:#0a8f4e">绿=同比恶化</b>(A股惯例) · 成本费用类染色=增速vs营收(慢于营收=改善) · 环比在下钻弹窗 · 点格子下钻4季走势</span></h2>
+    sec1 = f"""<div class="card"><h2>① 年内累计详读 <span class="sub">年初至今累计YTD口径(2026年前三季;资产负债表/现金两端为时点数) · 格内小字与染色=累计同比(vs 去年同期截至同月) · <b style="color:#e02e2e">红=同比改善</b> <b style="color:#0a8f4e">绿=同比恶化</b>(A股惯例) · 成本费用类染色=累计增速vs营收累计 · 点格子看单季明细(值/同比/环比+柱图单季值·折线同比)</span></h2>
 <div class="tabs">{tabs}</div><div id="panes">{panes}</div></div>"""
 
     # ── ② 体检卡(现有框架) ──
@@ -540,11 +572,8 @@ document.getElementById('m-attr').textContent='形态: '+autoAttribution(vs)+sin
 document.getElementById('modal').style.display='flex';
 if(CUR.chart)CUR.chart.dispose();
 CUR.chart=echarts.init(document.getElementById('chart'));
-/* 数值=柱,变化率=折线(右轴):同比口径优先(2026-12-29 用户定:图里放同比,环比已在表格列);
-   yoy全缺的组(估值补充/手把手单值行)回退环比;qoq也缺再由values现算 */
+/* v2.5 用户定:图固定"柱=各季数值,折线=同比";不再回退环比(yoy全缺则不画线) */
 let ys=(r.yoy||[]).slice().reverse(),yname='同比';
-if(!ys.some(x=>x!==null&&x!==undefined)){ys=(r.qoq||[]).slice().reverse();yname='环比';}
-if(!ys.some(x=>x!==null&&x!==undefined)){ys=r.values.map((v,i)=>v==null||r.values[i+1]==null?null:(r.unit==='%'?v-r.values[i+1]:(v>0&&r.values[i+1]>=0.01?(v/r.values[i+1]-1)*100:null)));ys.reverse();}
 const hasY=ys.some(x=>x!==null&&x!==undefined);
 const series=[{type:'bar',name:'数值',data:vs,itemStyle:{color:'#1651bb'},barMaxWidth:30}];
 const yAx=[{type:'value',scale:true}];

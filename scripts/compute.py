@@ -424,8 +424,17 @@ def build_matrix(doc: dict, n_quarters: int = 4) -> dict:
             vals.append(cur)
             yoy.append(_yoy(cur, qd.get(f"{int(lb[:4]) - 1}Q{lb[-1]}", {}).get(key)))
             qoq.append(_yoy(cur, qd.get(prev_qlabel(lb), {}).get(key)))
+        # v2.5 ①区YTD口径:今年已披露各单季之和 + 去年同期(截至同月)累计同比(流量科目专属)
+        n_ytd = (int(qlabels[0][-1]) if qlabels else 0) or 4      # 最新期是第几季=今年已有几个单季
+        y_this = [qd.get(lb, {}).get(key) for lb in
+                  [f"{qlabels[0][:4]}Q{i}" for i in range(n_ytd, 0, -1)]]
+        y_prev = [qd.get(f"{int(qlabels[0][:4]) - 1}Q{i}", {}).get(key) for i in
+                  [f"{qlabels[0][:4]}Q{i}"[-1] for i in range(n_ytd, 0, -1)]]
+        ytd = round(sum(v for v in y_this if v is not None), 4) if any(v is not None for v in y_this) else None
+        p_sum = sum(v for v in y_prev if v is not None) if any(v is not None for v in y_prev) else None
         return {"key": key, "name": CN_NAMES.get(key, key), "unit": "亿",
-                "direction": DIRECTION.get(key, 0), "values": vals, "yoy": yoy, "qoq": qoq}
+                "direction": DIRECTION.get(key, 0), "values": vals, "yoy": yoy, "qoq": qoq,
+                "ytd": ytd, "ytd_yoy": _yoy(ytd, p_sum) if p_sum not in (None, 0) else None}
 
     def snapshot_row(key):
         vals, yoy, qoq = [], [], []
