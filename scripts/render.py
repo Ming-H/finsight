@@ -108,28 +108,14 @@ def _g(lst, i):
     return lst[i] if lst and i < len(lst) else None
 
 
-def _qoq_chg(row, col):
-    """环比回退变化量(接口无同比的行,如官方口径组):由 values 现算 col 期 vs col+1 期。
-    %类用 pct 差,其他用变化率(要求两期同正,防负基数失真)。None=不可用"""
-    v0, v1 = _g(row["values"], col), _g(row["values"], col + 1)
-    if v0 is None or v1 is None:
-        return None
-    if row["unit"] == "%":
-        return v0 - v1
-    if v0 > 0 and v1 > 0:
-        return (v0 / v1 - 1) * 100
-    return None
-
-
 def _cell(row, col):
     """矩阵格子: 值 + 变化小字 + 波动色块(手把手专项行长度可<4季,安全取值)
     色块类并入 class 属性(曾因生成重复 class 属性被浏览器忽略,2026-12-29 修复)。
-    变化量统一环比口径(2026-12-29 用户定:近4季矩阵按相邻季对比是自然读法,且各组染色基准一致):
-    qoq 优先(计算层已为 v21 各组现算),缺失时由 values 现算回退"""
+    小字与染色统一同比口径(v2.3.4,2026-12-30 用户定:同比改善的指标不应标绿恶化——
+    环比口径下单季节奏噪声会造成"同比+181%却标绿"的误导;环比完整保留在下钻弹窗表格列)。
+    同比缺失(源数据该期无基数)→ 小字'--'不染色,诚实缺省"""
     v, u, d = _g(row["values"], col), row["unit"], row["direction"]
-    chg = _g(row.get("qoq"), col)
-    if chg is None:
-        chg = _qoq_chg(row, col)
+    chg = _g(row.get("yoy"), col)
     cls = ""
     if chg is not None and d != 0 and abs(chg) >= 2:
         improve = (chg > 0) if d == 1 else (chg < 0)   # direction=1 增为改善; -1 减为改善
@@ -277,7 +263,7 @@ def render_html(report: dict) -> str:
     panes = (_detail_tab(mx["income"], "inc")
              + _detail_tab(mx["balance"], "bal")
              + _detail_tab(mx["cashflow"], "cf"))
-    sec1 = f"""<div class="card"><h2>① 当季详读 <span class="sub">单季口径(资产负债表为时点数) · 格内小字=环比(资产负债表为对上季末) · <b style="color:#e02e2e">红=改善</b> <b style="color:#0a8f4e">绿=恶化</b>(A股惯例) · 点格子下钻4季走势</span></h2>
+    sec1 = f"""<div class="card"><h2>① 当季详读 <span class="sub">单季口径(资产负债表为时点数) · 格内小字与染色=同比(资产负债表为对上年同季末) · <b style="color:#e02e2e">红=同比改善</b> <b style="color:#0a8f4e">绿=同比恶化</b>(A股惯例) · 环比在下钻弹窗 · 点格子下钻4季走势</span></h2>
 <div class="tabs">{tabs}</div><div id="panes">{panes}</div></div>"""
 
     # ── ② 体检卡(现有框架) ──
@@ -454,12 +440,10 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
     }
 
     def _count_moves(rows):
-        """本季(第0列)改善/恶化计数,判据与 _cell 染色完全同源(环比优先,缺失由values现算)"""
+        """本季(第0列)改善/恶化计数,判据与 _cell 染色完全同源(v2.3.4 起同比口径)"""
         imp = wor = 0
         for r in rows:
-            chg, d = _g(r.get("qoq"), 0), r.get("direction", 0)
-            if chg is None:
-                chg = _qoq_chg(r, 0)
+            chg, d = _g(r.get("yoy"), 0), r.get("direction", 0)
             if chg is None or d == 0 or abs(chg) < 2:
                 continue
             if (chg > 0) if d == 1 else (chg < 0):
@@ -487,7 +471,7 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
         cnt_html = (f'<span class="cnt">最新季 <b class="red">↑{imp}</b>/<b class="green">↓{wor}</b></span>'
                     if imp + wor else "")
         secs.append(f'<details open{cls}><summary>{name}({len(rows)}项) {cnt_html}</summary>'
-                    f'<div class="muted" style="padding:2px 8px">红=改善 绿=恶化(A股惯例,环比口径) 深浅=幅度{hint}</div>{note_html}'
+                    f'<div class="muted" style="padding:2px 8px">红=同比改善 绿=同比恶化(A股惯例) 深浅=幅度{hint}</div>{note_html}'
                     f'{tbl}{_hints_block(rows)}</details>')
     sec4 = f"""<div class="card"><h2>② 财务指标(近{len(qs)}季) <span class="sub">{" / ".join(qs)} · 红改善/绿恶化 · 点格子下钻走势与形态</span></h2><div class="mgrid">{''.join(secs)}</div></div>"""
 

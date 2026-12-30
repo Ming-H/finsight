@@ -148,3 +148,39 @@ def test_official_roe_fallback_and_qoq():
     assert len(gw["values"]) == 4
     cs = next(r for r in S if r["key"] == "cash_vs_int_debt")
     assert len(cs["values"]) == 4 and cs["qoq"][3] is not None
+
+
+# ── 7. v2.3.4 格子小字与染色统一同比口径 ──
+
+def test_cell_color_uses_yoy_not_qoq():
+    import render
+    # 营收类(direction=1):同比+181%改善=红,即使环比-2.4%(v2.3.4 前会被标绿)
+    row = {"key": "revenue", "name": "营收", "unit": "亿", "direction": 1,
+           "values": [142.7], "yoy": [180.97], "qoq": [-2.37]}
+    html = render._cell(row, 0)
+    assert 'class="clickable u3"' in html        # 同比改善→红(最深档)
+    assert "+181.0%" in html                      # 小字显示同比
+    # 成本类(direction=-1):同比大涨=恶化=绿
+    row2 = {"key": "operate_cost", "name": "成本", "unit": "亿", "direction": -1,
+            "values": [100.0], "yoy": [150.0], "qoq": [5.0]}
+    assert 'class="clickable d3"' in render._cell(row2, 0)
+    # 同比缺失(源缺)→不染色、小字'--';环比有值也不再用作判据
+    row3 = {"key": "x", "name": "x", "unit": "亿", "direction": 1,
+            "values": [10.0], "yoy": [None], "qoq": [50.0]}
+    html3 = render._cell(row3, 0)
+    assert html3.count("clickable u") == 0 and html3.count("clickable d") == 0
+    assert '<span class="y"></span>' in html3   # 同比缺失小字为空(不造数)
+
+
+def test_count_moves_uses_yoy():
+    import importlib
+    import render as rp
+    rows = [
+        {"direction": 1, "yoy": [180.0], "qoq": [-2.0]},   # 同比改善
+        {"direction": -1, "yoy": [-30.0], "qoq": [10.0]},  # 成本降=改善
+        {"direction": 1, "yoy": [None], "qoq": [80.0]},    # 同比缺→不计(环比不再回退)
+        {"direction": 0, "yoy": [500.0], "qoq": [None]},   # 中性不染
+    ]
+    # _count_moves 是 render_html 内嵌函数,以源码断言口径同源替代
+    src = Path(rp.__file__).read_text(encoding="utf-8")
+    assert "_g(r.get(\"yoy\"), 0)" in src and "_qoq_chg" not in src
