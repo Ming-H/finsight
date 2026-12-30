@@ -184,3 +184,32 @@ def test_count_moves_uses_yoy():
     # _count_moves 是 render_html 内嵌函数,以源码断言口径同源替代
     src = Path(rp.__file__).read_text(encoding="utf-8")
     assert "_g(r.get(\"yoy\"), 0)" in src and "_qoq_chg" not in src
+
+
+# ── 8. v2.3.5 成本费用类染色=增速 vs 营收增速 ──
+
+def test_cell_cost_color_relative_to_revenue():
+    import render
+    render._REV_YOY = [181.0]
+    # 营收+181%背景下成本+161.5%(慢于营收20pct=毛利率改善)→ 必须标红,v2.3.4 前会被标绿
+    row = {"key": "operate_cost", "name": "营业成本", "unit": "亿", "direction": -1,
+           "values": [102.2], "yoy": [161.5]}
+    assert 'class="clickable u2"' in render._cell(row, 0)
+    # 成本增速快于营收(200% vs 181%,差19pct→2档)→ 绿
+    row2 = {"key": "manage_expense", "name": "管理费用", "unit": "亿", "direction": -1,
+            "values": [2.8], "yoy": [200.0]}
+    assert 'class="clickable d2"' in render._cell(row2, 0)
+    # 差<2pct → 不染色
+    row3 = {"key": "operate_cost", "name": "营业成本", "unit": "亿", "direction": -1,
+            "values": [100.0], "yoy": [180.5]}
+    assert 'class="clickable u' not in render._cell(row3, 0) and 'class="clickable d' not in render._cell(row3, 0)
+    # 非成本类比率仍走绝对方向:流动比率同比降→绿(真恶化不能被营收增速"洗白")
+    row4 = {"key": "current_ratio", "name": "流动比率", "unit": "×", "direction": 1,
+            "values": [0.76], "yoy": [-22.4]}
+    assert 'class="clickable d2"' in render._cell(row4, 0)
+    render._REV_YOY = []
+
+
+def test_credit_impairment_neutral():
+    from compute import DIRECTION
+    assert DIRECTION.get("credit_impairment") == 0   # 负值口径转中性(v2.3.5)

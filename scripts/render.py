@@ -108,16 +108,33 @@ def _g(lst, i):
     return lst[i] if lst and i < len(lst) else None
 
 
+# 成本费用流量科目(v2.3.5):染色走"增速 vs 营收增速"相对判据——扩张期成本随收入同步涨是
+# 健康的(营收+181%/成本+161%=毛利率改善),绝对方向染色会把成本大增速误标"恶化"
+COST_KEYS = {
+    "operate_cost", "total_operate_cost", "operate_tax_add", "research_expense",
+    "sale_expense", "manage_expense", "finance_expense", "interest_expense",
+    "nonbusiness_expense", "income_tax",
+}
+_REV_YOY = []     # 各列营收同比基准(%;render_html 渲染前注入,单进程单卡安全)
+
+
 def _cell(row, col):
     """矩阵格子: 值 + 变化小字 + 波动色块(手把手专项行长度可<4季,安全取值)
     色块类并入 class 属性(曾因生成重复 class 属性被浏览器忽略,2026-12-29 修复)。
     小字与染色统一同比口径(v2.3.4,2026-12-30 用户定:同比改善的指标不应标绿恶化——
     环比口径下单季节奏噪声会造成"同比+181%却标绿"的误导;环比完整保留在下钻弹窗表格列)。
-    同比缺失(源数据该期无基数)→ 小字'--'不染色,诚实缺省"""
+    v2.3.5:成本费用类(COST_KEYS)染色改相对判据=增速 vs 营收增速(慢于营收=红/快于=绿,
+    阈值|差|≥2pct);比率/占比类仍绝对方向。同比缺失→ 小字空、不染色,诚实缺省"""
     v, u, d = _g(row["values"], col), row["unit"], row["direction"]
     chg = _g(row.get("yoy"), col)
     cls = ""
-    if chg is not None and d != 0 and abs(chg) >= 2:
+    if row["key"] in COST_KEYS:
+        ref = _g(_REV_YOY, col)
+        if chg is not None and ref is not None and abs(chg - ref) >= 2:
+            improve = chg < ref   # 成本增速慢于营收=改善
+            mag = min(3, 1 + int(abs(chg - ref) // 15))
+            cls = f" {'u' if improve else 'd'}{mag}"
+    elif chg is not None and d != 0 and abs(chg) >= 2:
         improve = (chg > 0) if d == 1 else (chg < 0)   # direction=1 增为改善; -1 减为改善
         mag = min(3, 1 + int(abs(chg) // 15))
         cls = f" {'u' if improve else 'd'}{mag}"
@@ -226,6 +243,9 @@ def render_html(report: dict) -> str:
     q = m.get("quote") or {}
     qs = report["quarters"]
     mx = report["raw_matrix"]
+    global _REV_YOY   # 成本费用类染色的营收增速基准(v2.3.5,按列)
+    _rev_row = next((r for r in mx["income"] if r["key"] == "revenue"), None)
+    _REV_YOY = (_rev_row.get("yoy") or []) if _rev_row else []
     dv = report["derived"]
     val = report["valuation"]
     hc = report["health_card"]
@@ -263,7 +283,7 @@ def render_html(report: dict) -> str:
     panes = (_detail_tab(mx["income"], "inc")
              + _detail_tab(mx["balance"], "bal")
              + _detail_tab(mx["cashflow"], "cf"))
-    sec1 = f"""<div class="card"><h2>① 当季详读 <span class="sub">单季口径(资产负债表为时点数) · 格内小字与染色=同比(资产负债表为对上年同季末) · <b style="color:#e02e2e">红=同比改善</b> <b style="color:#0a8f4e">绿=同比恶化</b>(A股惯例) · 环比在下钻弹窗 · 点格子下钻4季走势</span></h2>
+    sec1 = f"""<div class="card"><h2>① 当季详读 <span class="sub">单季口径(资产负债表为时点数) · 格内小字与染色=同比(资产负债表为对上年同季末) · <b style="color:#e02e2e">红=同比改善</b> <b style="color:#0a8f4e">绿=同比恶化</b>(A股惯例) · 成本费用类染色=增速vs营收(慢于营收=改善) · 环比在下钻弹窗 · 点格子下钻4季走势</span></h2>
 <div class="tabs">{tabs}</div><div id="panes">{panes}</div></div>"""
 
     # ── ② 体检卡(现有框架) ──
@@ -440,16 +460,23 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
     }
 
     def _count_moves(rows):
-        """本季(第0列)改善/恶化计数,判据与 _cell 染色完全同源(v2.3.4 起同比口径)"""
+        """本季(第0列)改善/恶化计数,判据与 _cell 染色完全同源(v2.3.4 同比口径;
+        v2.3.5 成本费用类按"增速 vs 营收增速"相对判据)"""
         imp = wor = 0
         for r in rows:
             chg, d = _g(r.get("yoy"), 0), r.get("direction", 0)
-            if chg is None or d == 0 or abs(chg) < 2:
+            if chg is None:
                 continue
-            if (chg > 0) if d == 1 else (chg < 0):
-                imp += 1
+            if r["key"] in COST_KEYS:
+                ref = _g(_REV_YOY, 0)
+                if ref is None or abs(chg - ref) < 2:
+                    continue
+                improve = chg < ref
             else:
-                wor += 1
+                if d == 0 or abs(chg) < 2:
+                    continue
+                improve = (chg > 0) if d == 1 else (chg < 0)
+            imp, wor = (imp + 1, wor) if improve else (imp, wor + 1)
         return imp, wor
 
     secs = []
@@ -471,7 +498,7 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
         cnt_html = (f'<span class="cnt">最新季 <b class="red">↑{imp}</b>/<b class="green">↓{wor}</b></span>'
                     if imp + wor else "")
         secs.append(f'<details open{cls}><summary>{name}({len(rows)}项) {cnt_html}</summary>'
-                    f'<div class="muted" style="padding:2px 8px">红=同比改善 绿=同比恶化(A股惯例) 深浅=幅度{hint}</div>{note_html}'
+                    f'<div class="muted" style="padding:2px 8px">红=同比改善 绿=同比恶化(A股惯例;成本费用类=增速vs营收,慢于营收为改善) 深浅=幅度{hint}</div>{note_html}'
                     f'{tbl}{_hints_block(rows)}</details>')
     sec4 = f"""<div class="card"><h2>② 财务指标(近{len(qs)}季) <span class="sub">{" / ".join(qs)} · 红改善/绿恶化 · 点格子下钻走势与形态</span></h2><div class="mgrid">{''.join(secs)}</div></div>"""
 

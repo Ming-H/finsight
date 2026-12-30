@@ -368,10 +368,12 @@ DIRECTION = {
     "parent_netprofit": 1, "deduct_netprofit": 1, "invest_income": 1,
     "other_income": 1, "interest_income": 1, "asset_disposal_income": 1,
     "nonbusiness_income": 1,
-    # 成本费用类
+    # 成本费用类(染色在 render 层按"增速 vs 营收增速"相对判据,不走绝对方向)
     "operate_cost": -1, "total_operate_cost": -1, "operate_tax_add": -1,
     "research_expense": -1, "sale_expense": -1, "manage_expense": -1,
-    "finance_expense": -1, "interest_expense": -1, "credit_impairment": -1,
+    "finance_expense": -1, "interest_expense": -1,
+    # 信用减值损失:东财为负值口径(损失以-填列),direction 染色方向易反(v2.3.5 转中性)
+    "credit_impairment": 0,
     "nonbusiness_expense": -1, "income_tax": -1,
     # 现金流量表: 验钞核心
     "sales_cash": 1, "operate_cash_net": 1, "tax_refund_cash": 1,
