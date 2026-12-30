@@ -191,7 +191,12 @@ _OFFICIAL_ORDER = [
     # 现金流
     "w_fcff", "w_fcfe",
     # 每股
-    "w_ps_undist", "w_ps_capital", "w_ps_ocf",
+    "w_ps_undist", "w_ps_capital", "w_ps_ocf", "w_bps",
+    # v2.4 官方新增:成长同比→盈利额→营运→现金流比率→估值
+    "w_oi_yoy", "w_ta_yoy", "w_equity_yoy", "w_gross_profit",
+    "w_prepay_days", "w_fixed_tr", "w_curasset_tr",
+    "w_nco_op", "w_nco_np", "w_ss_oi", "w_ss_ta", "w_nco_fixed",
+    "w_per_ebit",
 ]
 
 
@@ -451,6 +456,7 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
         ("资产结构占比", v21.get("结构占比", [])),
         ("费用结构(单季口径)", dv.get("费用结构", [])),
         ("估值水平(补充)", v21.get("估值补充", [])),
+        ("员工与人均(最新披露)", v21.get("员工与人均(最新披露)", [])),
         ("财务风险排查(应收/存货/商誉/现金安全垫)", report.get("shoubashou", [])),
     ]
     TRANSPOSE_MAX = 4   # ≤4项小组转置为矮卡(季度做行,列数=指标数,多了必溢出);5-8项中组单表入网格;>8项大组拆两半占整行

@@ -277,6 +277,25 @@ def fetch_mainindicators(code: str) -> list:
         return []
 
 
+def fetch_orginfo(code: str) -> dict:
+    """东财 F10 公司概况(RPT_F10_BASIC_ORGINFO): 员工人数(EMP_NUM,最新披露口径=年报)。
+    人均指标原料。失败返回 {}。"""
+    q = urllib.parse.urlencode({
+        "reportName": "RPT_F10_BASIC_ORGINFO", "columns": "ALL",
+        "filter": f'(SECUCODE="{suffix(code.strip())}")',
+        "pageNumber": 1, "pageSize": 1,
+    }, quote_via=urllib.parse.quote)
+    try:
+        req = urllib.request.Request(f"{BASE}?{q}", headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            rows = ((json.loads(resp.read().decode("utf-8")) or {}).get("result") or {}).get("data") or []
+        r = rows[0] if rows else {}
+        emp = r.get("EMP_NUM")
+        return {"emp_num": emp if isinstance(emp, (int, float)) else None}
+    except Exception:
+        return {}
+
+
 def fetch_dividend(code: str) -> list:
     """东财分红明细(RPT_SHAREBONUS_DET, datacenter源): 近8次分红方案。
     供股息率(近12月派息/现价)与分红率(派息/归母)计算。失败返回 []。"""
@@ -416,6 +435,7 @@ def fetch_all(code: str) -> dict:
     doc["meta"]["quote"] = fetch_quote(code)  # 行情失败返回{},不进 errors
     doc["mainind"] = fetch_mainindicators(code)  # 主要指标(官方口径现成值)
     doc["dividend"] = fetch_dividend(code)        # 分红明细(股息率/分红率原料)
+    doc["orginfo"] = fetch_orginfo(code)          # 公司概况(员工人数→人均指标)
     doc["meta"]["errors"] = errors
     return doc
 

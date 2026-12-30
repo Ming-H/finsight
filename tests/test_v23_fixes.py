@@ -213,3 +213,54 @@ def test_cell_cost_color_relative_to_revenue():
 def test_credit_impairment_neutral():
     from compute import DIRECTION
     assert DIRECTION.get("credit_impairment") == 0   # 负值口径转中性(v2.3.5)
+
+
+# ── 9. v2.4 同花顺全量指标对标补齐 ──
+
+def test_v24_official_new_rows():
+    doc = _doc12()
+    doc["mainind"] = [{"period": r["period"], "PREPAID_ACCOUNTS_TDAYS": 50.0, "FIXED_ASSET_TR": 1.5,
+                       "NCO_OP": 1.2, "BPS": 10.0, "MLR": 5e8, "TA_YOYRATIO_PK": 30.0}
+                      for r in doc["income"]]
+    V = build_v21(doc, build_matrix(doc))
+    mi = {r["key"]: r for r in V["综合能力(官方口径)"]}
+    for k in ("w_prepay_days", "w_fixed_tr", "w_curasset_tr", "w_nco_op", "w_nco_fixed", "w_ss_ta",
+              "w_ss_oi", "w_nco_np", "w_bps", "w_ta_yoy", "w_equity_yoy", "w_oi_yoy",
+              "w_gross_profit", "w_per_ebit"):
+        assert k in mi, f"缺官方新行 {k}"
+    assert mi["w_prepay_days"]["values"][0] == 50.0
+    assert mi["w_gross_profit"]["values"][0] == 5.0      # MLR 5亿(元→亿 scale 1e-8)
+
+
+def test_v24_extreme_pct_yoy_suppressed():
+    doc = _doc12()
+    doc["mainind"] = [{"period": r["period"], "TA_YOYRATIO_PK": (30.0 if r["period"] >= "2025" else 7800.0)}
+                      for r in doc["income"]]
+    V = build_v21(doc, build_matrix(doc))
+    ta = next(r for r in V["综合能力(官方口径)"] if r["key"] == "w_ta_yoy")
+    assert ta["yoy"][0] == 0.0 and ta["yoy"][3] is None  # 同档(30 vs 30)正常;跨壳期(30 vs 7800)抑制
+
+
+def test_v24_rota_survives_no_goodwill():
+    dv = __import__("compute").build_derived(_doc12())
+    rota = next(r for r in dv["盈利能力"] if r["key"] == "rota")
+    assert rota["values"][0] is not None                 # 无商誉(fixture goodwill=None)分母不塌
+
+
+def test_v24_days_family():
+    dv = __import__("compute").build_derived(_doc12())
+    op = {r["key"]: r for r in dv["营运效率"]}
+    for k in ("contract_asset_days", "contract_liab_days", "note_rece_days", "finance_rece_days",
+              "note_payable_days", "equity_turnover_days", "curasset_days"):
+        assert k in op, f"缺自算周转 {k}"
+
+
+def test_v24_emp_per_capita():
+    doc = _doc12()
+    doc["orginfo"] = {"emp_num": 100}
+    V = build_v21(doc, build_matrix(doc))
+    grp = {r["key"]: r for r in V["员工与人均(最新披露)"]}
+    assert grp["emp_num"]["values"] == [100]
+    M = build_matrix(doc)
+    ttm_rev = sum(next(r for r in M["income"] if r["key"] == "revenue")["values"])
+    assert abs(grp["rev_per_capita"]["values"][0] - ttm_rev * 1e8 / 100 / 1e4) < 0.01  # 公式接线正确

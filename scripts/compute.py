@@ -563,6 +563,10 @@ def build_derived(doc: dict, n: int = 4) -> dict:
         ("net_margin", "净利率(归母/单季)", lambda lb: ratio(inc(lb, "parent_netprofit"), inc(lb, "revenue"), pct=True)),
         ("deduct_ratio", "扣非占比(单季)", lambda lb: ratio(inc(lb, "deduct_netprofit"), inc(lb, "parent_netprofit"), pct=True)),
         ("roe_annualized", "ROE(单季年化)", lambda lb: ratio((inc(lb, "parent_netprofit") or 0) * 4 if inc(lb, "parent_netprofit") is not None else None, bal(lb, "parent_equity"), pct=True)),
+        ("rota", "有形资产回报率ROTA(TTM)", lambda lb: ratio(
+            ttm(lb, "parent_netprofit", inc_q),
+            round((bal(lb, "total_assets") or 0) - (bal(lb, "intangible_asset") or 0) - (bal(lb, "goodwill") or 0), 4) or None,
+            pct=True)),
     ):
         v, y, q_ = _series_rows(qlabels, None, src, is_pct=True)
         group.append(mkrow(key, name, "%", 1, v, y, q_))
@@ -618,6 +622,32 @@ def build_derived(doc: dict, n: int = 4) -> dict:
     def tat(lb):
         return ratio(ttm(lb, "revenue", inc_q), bal(lb, "total_assets"))
 
+    # v2.4 周转天数家族补全(同花顺全量指标对标):期末余额×360÷TTM流量,与存货天数同款简化口径
+    def _days_of(lb, key, base):
+        v = bal(lb, key)
+        return ratio(360 * (v or 0), base or 0, pct=False) if v else None
+
+    def contract_asset_days(lb):
+        return _days_of(lb, "contract_asset", ttm(lb, "revenue", inc_q))
+
+    def contract_liab_days(lb):
+        return _days_of(lb, "contract_liab", ttm(lb, "revenue", inc_q))   # 预收性质,分母用营收
+
+    def note_rece_days(lb):
+        return _days_of(lb, "note_rece", ttm(lb, "revenue", inc_q))
+
+    def finance_rece_days(lb):
+        return _days_of(lb, "finance_rece", ttm(lb, "revenue", inc_q))
+
+    def note_payable_days(lb):
+        return _days_of(lb, "note_payable", ttm(lb, "operate_cost", inc_q))
+
+    def equity_turnover_days(lb):
+        return _days_of(lb, "parent_equity", ttm(lb, "revenue", inc_q))
+
+    def curasset_days(lb):
+        return _days_of(lb, "total_current_assets", ttm(lb, "revenue", inc_q))
+
     group = []
     for key, name, unit, direction, src in (
         ("inventory_days", "存货周转天数(TTM)", "天", -1, inv_days),
@@ -625,6 +655,13 @@ def build_derived(doc: dict, n: int = 4) -> dict:
         ("pay_days", "应付周转天数(TTM)", "天", 1, pay_days),
         ("ccc", "CCC现金循环周期(TTM)", "天", -1, ccc),
         ("total_asset_turnover", "总资产周转率(TTM)", "×", 1, tat),
+        ("contract_asset_days", "合同资产周转天数(TTM)", "天", -1, contract_asset_days),
+        ("contract_liab_days", "合同负债周转天数(TTM)", "天", -1, contract_liab_days),
+        ("note_rece_days", "应收票据周转天数(TTM)", "天", -1, note_rece_days),
+        ("finance_rece_days", "应收款项融资周转天数(TTM)", "天", -1, finance_rece_days),
+        ("note_payable_days", "应付票据周转天数(TTM)", "天", 1, note_payable_days),
+        ("equity_turnover_days", "股东权益周转天数(TTM)", "天", -1, equity_turnover_days),
+        ("curasset_days", "流动资产周转天数(TTM)", "天", -1, curasset_days),
     ):
         v, y, q_ = _series_rows(qlabels, None, src)
         group.append(mkrow(key, name, unit, direction, v, y, q_))
@@ -909,7 +946,12 @@ V21_DIRECTION = {"core_profit": 1, "core_profit_margin": 1, "ebit": 1, "operate_
                  "effective_tax_rate": -1, "four_fee_ratio": -1, "rd_over_profit": 0,
                  "nwc": 1, "cash_ratio2": 1, "cur_asset_ratio": 0, "cash_asset_ratio": 0,
                  "noncur_asset_ratio": 0, "heavy_asset_ratio": 0, "equity_ratio": 1, "cur_liab_ratio": -1,
-                 "ps_ttm": -1, "pe_deduct_ttm": -1, "pb_ex_goodwill": -1, "dividend_yield": 1, "payout_ratio": 0}
+                 "ps_ttm": -1, "pe_deduct_ttm": -1, "pb_ex_goodwill": -1, "dividend_yield": 1, "payout_ratio": 0,
+                 # v2.4 自算周转家族+ROTA+员工人均
+                 "contract_asset_days": -1, "contract_liab_days": -1, "note_rece_days": -1,
+                 "finance_rece_days": -1, "note_payable_days": 1, "equity_turnover_days": -1,
+                 "curasset_days": -1, "rota": 1, "emp_num": 0, "rev_per_capita": 1,
+                 "np_per_capita": 1, "salary_per_capita": 0}
 
 # 官方综合组字段配置: (源字段, 行key, 名称, unit, direction, scale)
 MAININD_FIELDS = [
@@ -929,6 +971,21 @@ MAININD_FIELDS = [
     ("DJD_TOI_QOQ", "w_rev_qoq", "单季营收环比(官方)", "%", 1, 1), ("DJD_DPNP_QOQ", "w_np_qoq", "单季归母环比(官方)", "%", 1, 1),
     ("MGZBGJ", "w_ps_capital", "每股资本公积(官方)", "元", 0, 1), ("MGWFPLR", "w_ps_undist", "每股未分配利润(官方)", "元", 1, 1),
     ("MGJYXJJE", "w_ps_ocf", "每股经营现金流(官方,累计)", "元", 1, 1),
+    # v2.4 同花顺全量指标对标补齐(2026-12-30 用户清单;官方接口直出)
+    ("PREPAID_ACCOUNTS_TDAYS", "w_prepay_days", "预付账款周转天数(官方)", "天", -1, 1),
+    ("FIXED_ASSET_TR", "w_fixed_tr", "固定资产周转率(官方)", "×", 1, 1),
+    ("CURRENT_ASSET_TR", "w_curasset_tr", "流动资产周转率(官方)", "×", 1, 1),
+    ("NCO_OP", "w_nco_op", "经营净额/营业利润(官方)", "×", 1, 1),
+    ("NCO_FIXED", "w_nco_fixed", "经营净额/固定资产(官方)", "×", 1, 1),
+    ("SS_TA", "w_ss_ta", "销售收现/总资产(官方)", "×", 1, 1),
+    ("SS_OI", "w_ss_oi", "收现比(官方,累计)", "×", 1, 1),
+    ("NCO_NETPROFIT", "w_nco_np", "净现比(官方,累计)", "×", 1, 1),
+    ("BPS", "w_bps", "每股净资产BPS(官方)", "元", 1, 1),
+    ("TA_YOYRATIO_PK", "w_ta_yoy", "总资产同比(官方)", "%", 1, 1),
+    ("EQUITY_YOYRATIO_PK", "w_equity_yoy", "净资产同比(官方)", "%", 1, 1),
+    ("OI_YOYRATIO_PK", "w_oi_yoy", "营收累计同比(官方)", "%", 1, 1),
+    ("MLR", "w_gross_profit", "毛利润额(官方)", "亿", 1, 1e-8),
+    ("PER_EBIT", "w_per_ebit", "市现率市值/EBIT(官方)", "×", -1, 1),
 ]
 
 NOTE_FIELDS = [("fa_depr", "固定资产折旧"), ("ir_depr", "投资性房地产折旧"), ("oilgas_depr", "油气折耗/生物资产折旧"),
@@ -1149,12 +1206,35 @@ def build_v21(doc: dict, matrix: dict) -> dict:
             if vy is None and key in _MI_FALLBACK and isinstance(v, (int, float)):
                 vy = _MI_FALLBACK[key](qs8[i + 4])
             if isinstance(v, (int, float)) and isinstance(vy, (int, float)):
-                yoy.append(round(v - vy, 2) if unit == "%" else
-                           (round((v / vy - 1) * 100, 2) if v > 0 and vy > 0 else None))
+                if unit == "%":
+                    # %类 pct 差;单期 |v|或|vy|>500pct 系壳→资产注入式暴增基数,pct差是天文数字,抑制(v2.2低基数精神)
+                    yoy.append(round(v - vy, 2) if abs(v) <= 500 and abs(vy) <= 500 else None)
+                else:
+                    yoy.append(round((v / vy - 1) * 100, 2) if v > 0 and vy > 0 else None)
             else:
                 yoy.append(None)
         r["yoy"] = yoy if yoy else [None] * len(r["values"])
         mi_rows.append(r)
 
+    # ── 员工与人均(最新披露口径;v2.4 东财公司概况接口 EMP_NUM,人数随年报更新)──
+    emp_comp = []
+    emp = (doc.get("orginfo") or {}).get("emp_num")
+
+    def _ttm_of(section, key):
+        r = next((x for x in matrix[section] if x["key"] == key), None)
+        return round(sum(v or 0 for v in (r or {}).get("values", [])), 4) if r else None
+
+    if emp:
+        ttm_rev_p = _ttm_of("income", "revenue")
+        ttm_np_p = _ttm_of("income", "parent_netprofit")
+        ttm_salary = _ttm_of("cashflow", "pay_staff_cash")
+        emp_comp = [
+            row("emp_num", "员工人数(最新披露)", "人", [emp]),
+            row("rev_per_capita", "人均营收(TTM)", "万元/人", [round(ttm_rev_p * 1e8 / emp / 1e4, 1) if ttm_rev_p else None]),
+            row("np_per_capita", "人均归母净利(TTM)", "万元/人", [round(ttm_np_p * 1e8 / emp / 1e4, 1) if ttm_np_p else None]),
+            row("salary_per_capita", "人均薪酬(TTM支付职工现金口径)", "万元/人", [round(ttm_salary * 1e8 / emp / 1e4, 1) if ttm_salary else None]),
+        ]
+
     return {"盈利能力·补充": profit_comp, "偿债·补充": debt_comp, "结构占比": struct,
-            "估值补充": val_comp, "现金附注(半年频)": note_rows, "综合能力(官方口径)": mi_rows}
+            "估值补充": val_comp, "现金附注(半年频)": note_rows, "综合能力(官方口径)": mi_rows,
+            "员工与人均(最新披露)": emp_comp}
