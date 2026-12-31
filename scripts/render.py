@@ -624,8 +624,8 @@ document.querySelectorAll('.btns .btn').forEach(b=>b.classList.remove('on'));
 const bi={pessimistic:0,neutral:1,optimistic:2}[t]??1;(btn||document.querySelectorAll('.btns .btn')[bi]).classList.add('on');}
 function recalcValuation(){const r=(+document.getElementById('v_r').value)/100,g2=(+document.getElementById('v_g2').value)/100,
 pe=+document.getElementById('v_pe').value,sc=(+document.getElementById('v_liq').value)/100;
-document.getElementById('v_r_v').textContent=r.toFixed(1)+'%';
-document.getElementById('v_g2_v').textContent=g2.toFixed(1)+'%';
+document.getElementById('v_r_v').textContent=(r*100).toFixed(1)+'%';   // v2.6.3: r已/100,显示须×回(旧版恒显0.1%/0.0%)
+document.getElementById('v_g2_v').textContent=(g2*100).toFixed(1)+'%';
 document.getElementById('v_pe_v').textContent=pe+'x';
 document.getElementById('v_liq_v').textContent=Math.round(sc*100)+'%';
 const fm=x=>x==null?'--':x.toFixed(1);
