@@ -244,7 +244,7 @@ def _detail_tab(tbl_rows, title):
     4季全空的科目(半年频附注/未披露)折叠为"无数据科目"收起块,不占扫读视线"""
 
     def _col(sub):
-        body = [f'<tr><td>{r["name"]}</td>{_cell(r, 0)}</tr>' for r in sub]
+        body = [f'<tr><td>{r["name"]}</td>{_cell_ytd(r)}</tr>' for r in sub]
         return f'<table>{"".join(body)}</table>'
 
     has_data = [r for r in tbl_rows if any(v is not None for v in r["values"])]

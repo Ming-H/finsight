@@ -290,3 +290,15 @@ def test_v25_cell_ytd_and_drill_line_fixed():
     assert "50.00" in rp._cell_ytd(row2)
     src = Path(rp.__file__).read_text(encoding="utf-8")
     assert "yname='环比'" not in src          # drill 折线固定同比,不再回退环比
+
+
+def test_v25_detail_tab_uses_ytd_call_site():
+    # v2.5.1 事故回归:_cell_ytd 已定义但 _detail_tab 调用点替换静默失败,①区仍渲染单季
+    # ——调用点级断言,防"函数存在但没接上"再次漏网
+    import render as rp
+    src = Path(rp.__file__).read_text(encoding="utf-8")
+    assert "_cell_ytd(r)}</tr>" in src and "_cell(r, 0)}</tr>" not in src
+    rows = [{"key": "revenue", "name": "营收", "unit": "亿", "direction": 1,
+             "values": [50.0], "yoy": [111.7], "ytd": 120.0, "ytd_yoy": 111.7}]
+    html = rp._detail_tab(rows, "inc")
+    assert "120.00" in html and "50.00" not in html      # 呈现YTD而非单季
