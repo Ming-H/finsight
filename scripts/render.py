@@ -459,6 +459,11 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
                   f'<tr><td><b>平均 PE(含本标的)</b></td><td colspan="3"><b>{_f(avg_pe,1)}x</b> <span class="muted">(目标PE滑杆的市场锚)</span></td></tr></table>'
                   if peers else '<div class="muted" style="padding:6px 0">可比公司数据不可得(行情源窗口期),下次重跑恢复;目标PE可参考卡头 PE(TTM) 自行设定</div>')
 
+    _np0 = inp.get("ttm_parent") or 0.0
+    np0 = round(_np0, 1)
+    np_max = max(int(_np0 * 3), 50) if _np0 else 50
+    np_step = 1 if _np0 < 300 else 5
+
     na = not dres
     d_dis = " disabled" if na else ""
     d_out = lambda v: ("不适用" if na else _f(v))
@@ -469,8 +474,9 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
 <div class="valcard"><h3>股市价值(可比PE)<span class="muted"> · 合并EPS×PE</span></h3>
   <div class="vsplit">
   <div class="vleft">
+  <div class="slider">归母净利润 <input type="range" id="v_np" min="0" max="{np_max}" step="{np_step}" value="{np0:.1f}" oninput="recalcValuation()"> <span id="v_np_v">{np0:.1f}亿</span> <span class="muted">TTM实际,可调假设</span></div>
   <div class="slider">目标PE <input type="range" id="v_pe" min="5" max="60" step="1" value="{dp['neutral']['target_pe']}" oninput="recalcValuation()"> <span id="v_pe_v">{dp['neutral']['target_pe']}x</span></div>
-  <div>目标市值 <span class="bigval" id="mv_v">{_f(mkt['neutral'], 0)}</span> 亿 <span class="muted">(TTM归母{_fmt_big(inp.get('ttm_parent'), 0)} × <span id="mv_pe">{dp['neutral']['target_pe']}</span>x)</span></div>
+  <div>目标市值 <span class="bigval" id="mv_v">{_f(mkt['neutral'], 0)}</span> 亿 <span class="muted">(归母 <span id="mv_np">{np0:.1f}</span>亿 × <span id="mv_pe">{dp['neutral']['target_pe']}</span>x)</span></div>
   <div>参考价 <b id="mv_ps">{_f(pt.get('neutral'))}</b> 元</div>
   <div><span id="mv_dev">{dev_html(mkt['neutral'])}</span></div>
   <p class="muted">可比=同申万三级行业市值前三(剔亏损,排除自身后取Top3);口径为TTM实际,非研报的2026E预测</p>
@@ -641,8 +647,11 @@ document.getElementById('dcf_dev').innerHTML=dev==null?'--':(dev<0?'<b class="gr
 const L=liqJS(sc);document.getElementById('liq_g').textContent=fm(L.gross);
 document.getElementById('liq_v').textContent=fm(L.val);
 document.getElementById('liq_ps').textContent=IN.total_shares?(L.val/IN.total_shares).toFixed(2):'--';
-/* 股市价值(合并卡):目标市值+参考价(=市值/股本,与原EPS×PE同源)+双口径偏离 */
-const mv=IN.ttm_parent*pe;document.getElementById('mv_pe').textContent=pe;
+/* 股市价值(合并卡):归母滑杆(默认TTM,可假设)×目标PE → 目标市值+参考价(=市值/股本) */
+const np=(+document.getElementById('v_np').value);                  // v2.6.4 归母假设
+document.getElementById('v_np_v').textContent=np.toFixed(1)+'亿';
+document.getElementById('mv_np').textContent=np.toFixed(1);
+const mv=np*pe;document.getElementById('mv_pe').textContent=pe;
 document.getElementById('mv_v').textContent=fm(mv);
 const md=IN.market_cap?(IN.market_cap/mv-1)*100:null;
 document.getElementById('mv_dev').innerHTML=md==null?'--':(md<0?'<b class="green">低估 '+Math.abs(md).toFixed(0)+'%</b>':'<b class="red">高估 '+md.toFixed(0)+'%</b>');
