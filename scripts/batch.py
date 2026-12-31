@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""finxray batch · 全市场筛选标的的批量三表分型
+"""finsight batch · 全市场筛选标的的批量三表分型
 
 东财 datacenter 支持 SECUCODE in (...) 多标的过滤 → 每批一次调用,
 总调用量 ~19 次处理 400+ 只(对比逐只 F10 的 1200+ 次)。

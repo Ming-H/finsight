@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""finxray render · v2 单文件 HTML 交互速读卡(零外部依赖,ECharts 内嵌离线可开)
+"""finsight render · v2 单文件 HTML 交互速读卡(零外部依赖,ECharts 内嵌离线可开)
 
     from render import render_html
     html = render_html(report_json)   # str, 双击即开

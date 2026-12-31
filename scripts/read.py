@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""finxray read · 三张表速读卡(终端呈现层;计算已迁至 compute.py)
+"""finsight read · 三张表速读卡(终端呈现层;计算已迁至 compute.py)
 
     python3 read.py --code 300432 [--output calc.json] [--quiet]
 """

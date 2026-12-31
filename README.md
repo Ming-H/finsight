@@ -1,4 +1,4 @@
-# finxray · 财报X光(三表全息速读)Skill(原 three-sheets)
+# finsight · 财报洞察(三表全息速读)Skill(原 three-sheets)
 
 > 给你一只股票的三张表(资产负债表/利润表/现金流量表),113 行里只看 **13 个字段**,
 > 一分钟回答三问:**赚钱吗 / 真钱吗 / 会死吗**。取数全自动(东财 F10 免费接口,3 次调用),
@@ -41,7 +41,7 @@ python3 scripts/read.py --code 300432 --output c.json   # 附完整计算 JSON
 ```
 任务层   earnings-reader(季频筛选) · a-share-review(日频盯盘)
 引擎层   tenscreener(十倍股判定)
-方法论   jingshui · can-slim · lynch · finxray(本技能,读表底座)
+方法论   jingshui · can-slim · lynch · finsight(本技能,读表底座)
 数据层   cninfo-disclosure(PDF) + 东财F10/同花顺/问财(族外基础设施)
 ```
 

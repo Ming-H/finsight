@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""finxray compute · 计算层(纯函数,零网络零LLM)
+"""finsight compute · 计算层(纯函数,零网络零LLM)
 
 v2 分层:fetch 管取数,compute 管一切计算,render/read 管呈现。
 本文件由 read.py 计算函数整体迁移(行为不变)+ v2 新增矩阵/衍生/估值模块。
