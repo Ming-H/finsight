@@ -455,7 +455,7 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
         for x in peers)
     self_row = (f'<tr><td><b>{peer_self["name"]}({peer_self["code"]})</b></td><td>{_f(peer_self.get("price"))}</td>'
                 f'<td><b>{_f(peer_self.get("pe"),1)}</b></td><td>{_f(peer_self.get("mcap"),0)}</td></tr>') if peer_self else ""
-    peers_html = (f'<table class="peers"><tr><th>可比公司(同申万三级·市值Top3)</th><th>现价</th><th>PE</th><th>市值(亿)</th></tr>{peer_rows}{self_row}'
+    peers_html = (f'<table class="peers"><tr><th>可比公司(同申万三级·盈利市值Top3)</th><th>现价</th><th>PE</th><th>市值(亿)</th></tr>{peer_rows}{self_row}'
                   f'<tr><td><b>平均 PE(含本标的)</b></td><td colspan="3"><b>{_f(avg_pe,1)}x</b> <span class="muted">(目标PE滑杆的市场锚)</span></td></tr></table>'
                   if peers else '<div class="muted" style="padding:6px 0">可比公司数据不可得(行情源窗口期),下次重跑恢复;目标PE可参考卡头 PE(TTM) 自行设定</div>')
 
@@ -482,7 +482,7 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
   <div>目标市值 <span class="bigval" id="mv_v">{_f(mkt['neutral'], 0)}</span> 亿 <span class="muted">(归母 <span id="mv_np">{np0:.1f}</span>亿 × <span id="mv_pe">{dp['neutral']['target_pe']}</span>x)</span></div>
   <div>参考价 <b id="mv_ps">{_f(pt.get('neutral'))}</b> 元</div>
   <div><span id="mv_dev">{dev_html(mkt['neutral'])}</span></div>
-  <p class="muted">可比=同申万三级行业市值前三(剔亏损,排除自身后取Top3);口径为TTM实际,非研报的2026E预测</p>
+  <p class="muted">可比=同申万三级行业、剔除自身与亏损(PE≤0)后的市值前三;口径为TTM实际,非研报的2026E预测</p>
   </div>
   <div class="vright">{peers_html}</div>
   </div></div>
