@@ -923,9 +923,13 @@ def build_valuation(doc: dict) -> dict:
                 "price_targets": {t: round(ttm_parent * p["target_pe"] / total_shares, 2)
                                   if ttm_parent is not None and total_shares else None
                                   for t, p in DEFAULT_PARAMS.items()},
-                "peers": doc.get("peers") or [],
-                "peer_avg_pe": round(sum(x["pe"] for x in (doc.get("peers") or [])) / len(doc["peers"]), 2)
-                              if doc.get("peers") else None,
+                "peers": (doc.get("peers") or {}).get("peers") or [],
+                "peer_self": (doc.get("peers") or {}).get("self"),
+                # v2.6.1 平均PE含本标的(用户定规): (Σ可比 + 自身) / (N+1),同源同口径
+                "peer_avg_pe": round((sum(x["pe"] for x in ((doc.get("peers") or {}).get("peers") or []))
+                                      + (((doc.get("peers") or {}).get("self") or {}).get("pe") or 0))
+                                     / (len(((doc.get("peers") or {}).get("peers") or [])) + 1), 2)
+                              if (doc.get("peers") or {}).get("peers") else None,
                 "note": "目标市值=TTM归母×目标PE;参考价=目标市值/股本(原EPS×PE并入);可比=同申万三级行业市值前三(动态PE,剔亏损)"},
         },
         "default_params": DEFAULT_PARAMS,

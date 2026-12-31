@@ -309,11 +309,12 @@ def test_v25_detail_tab_uses_ytd_call_site():
 def test_v26_market_value_merged_with_peers_and_price():
     from compute import build_valuation
     doc = json.load(open(Path(__file__).parent / "fixtures" / "minimal_doc.json"))
-    doc["peers"] = [{"code": "000001", "name": "可比A", "price": 10.0, "pe": 20.0, "mcap": 100.0},
-                    {"code": "000002", "name": "可比B", "price": 5.0, "pe": 30.0, "mcap": 50.0},
-                    {"code": "000003", "name": "可比C", "price": 8.0, "pe": 40.0, "mcap": 30.0}]
+    doc["peers"] = {"peers": [{"code": "000001", "name": "可比A", "price": 10.0, "pe": 20.0, "mcap": 100.0},
+                              {"code": "000002", "name": "可比B", "price": 5.0, "pe": 30.0, "mcap": 50.0},
+                              {"code": "000003", "name": "可比C", "price": 8.0, "pe": 40.0, "mcap": 30.0}],
+                    "self": {"code": "999999", "name": "测试股份", "price": 10.0, "pe": 10.0, "mcap": 200.0}}
     v = build_valuation(doc)["methods"]["market_value"]
-    assert v["peer_avg_pe"] == 30.0
+    assert v["peer_avg_pe"] == 25.0          # (20+30+40+10)/4 —— v2.6.1 平均含本标的
     # 参考价=目标市值/股本(与EPS×PE同源): fixture TTM归母25.27×20/10=50.5(中性档)
     assert abs(v["price_targets"]["neutral"] - v["targets"]["neutral"] / 10.0) < 0.01
 

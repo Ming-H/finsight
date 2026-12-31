@@ -63,7 +63,9 @@ details[open] summary{border-left:3px solid #1651bb}
 .steps td:first-child{white-space:nowrap}
 .steps td:not(:first-child){white-space:normal}
 /* 估值 */
-.valgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.valgrid{display:grid;grid-template-columns:1fr;gap:12px}   /* v2.6.1 三卡各占一行 */
+.vsplit{display:grid;grid-template-columns:5fr 6fr;gap:14px;align-items:start}
+@media(max-width:760px){.vsplit{grid-template-columns:1fr}}
 .valcard{border:1px solid #e5e6eb;border-radius:8px;padding:12px}
 /* 方法不适用态(FCF≤0时DCF):置灰+控件不可点 */
 .valcard.na{opacity:.55}
@@ -431,6 +433,7 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
     mkt = mkt_m["targets"]
     pt = mkt_m.get("price_targets") or {}
     peers = mkt_m.get("peers") or []
+    peer_self = mkt_m.get("peer_self")
     avg_pe = mkt_m.get("peer_avg_pe")
     cap = inp.get("market_cap")
     legend_skip = []
@@ -459,9 +462,10 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
     peer_rows = "".join(
         f'<tr><td>{x["name"]}({x["code"]})</td><td>{_f(x.get("price"))}</td><td>{_f(x.get("pe"),1)}</td><td>{_f(x.get("mcap"),0)}</td></tr>'
         for x in peers)
-    peers_html = (f'<table class="peers"><tr><th>可比公司(同申万三级·市值Top3)</th><th>现价</th><th>PE(动)</th><th>市值(亿)</th></tr>{peer_rows}'
-                  f'<tr><td><b>平均 PE</b></td><td colspan="3"><b>{_f(avg_pe,1)}x</b> <span class="muted">(目标PE滑杆的市场锚)</span></td></tr>'
-                  f'<tr><td><b>本标的</b></td><td>{_f(q.get("price"))}</td><td><b>{_f(q.get("pe_ttm"),1)}</b> <span class="muted">PE(TTM)</span></td><td>{_f(cap,0)}</td></tr></table>'
+    self_row = (f'<tr><td><b>{peer_self["name"]}({peer_self["code"]})</b></td><td>{_f(peer_self.get("price"))}</td>'
+                f'<td><b>{_f(peer_self.get("pe"),1)}</b></td><td>{_f(peer_self.get("mcap"),0)}</td></tr>') if peer_self else ""
+    peers_html = (f'<table class="peers"><tr><th>可比公司(同申万三级·市值Top3)</th><th>现价</th><th>PE</th><th>市值(亿)</th></tr>{peer_rows}{self_row}'
+                  f'<tr><td><b>平均 PE(含本标的)</b></td><td colspan="3"><b>{_f(avg_pe,1)}x</b> <span class="muted">(目标PE滑杆的市场锚)</span></td></tr></table>'
                   if peers else '<div class="muted" style="padding:6px 0">可比公司数据不可得(行情源窗口期),下次重跑恢复;目标PE可参考卡头 PE(TTM) 自行设定</div>')
 
     na = not dres
@@ -472,11 +476,17 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
 <div class="muted" style="margin-bottom:10px">图例:<b>■黑竖线=当前市值(市场事实,不随滑杆变)</b> | <span style="color:#e02e2e">●PE目标</span> <span style="color:#1651bb">●DCF</span> <span style="color:#0a8f4e">●清算</span>(彩点=当前假设下的价值,随滑杆/档位移动) | 黑线在彩点右侧=高估,左侧=低估;估值是区间不是点,假设敏感性比单值重要。{legend_note}</div>
 <div class="valgrid">
 <div class="valcard"><h3>股市价值(可比PE)<span class="muted"> · 合并EPS×PE</span></h3>
+  <div class="vsplit">
+  <div class="vleft">
   <div class="slider">目标PE <input type="range" id="v_pe" min="5" max="60" step="1" value="{dp['neutral']['target_pe']}" oninput="recalcValuation()"> <span id="v_pe_v">{dp['neutral']['target_pe']}x</span></div>
-  <div>目标市值 <span class="bigval" id="mv_v">{_f(mkt['neutral'], 0)}</span> 亿 <span class="muted">(TTM归母{_fmt_big(inp.get('ttm_parent'), 0)} × <span id="mv_pe">{dp['neutral']['target_pe']}</span>x)</span> | 参考价 <b id="mv_ps">{_f(pt.get('neutral'))}</b> 元</div>
-  <div>对市值: <span id="mv_dev">{dev_html(mkt['neutral'])}</span><br>对现价: <span id="mv_ps_dev">{price_dev_html(pt.get('neutral'))}</span></div>
-  {peers_html}
-  <p class="muted">可比=同申万三级行业市值前三(动态PE,剔亏损,排除自身);口径为TTM实际,非研报的2026E预测</p></div>
+  <div>目标市值 <span class="bigval" id="mv_v">{_f(mkt['neutral'], 0)}</span> 亿 <span class="muted">(TTM归母{_fmt_big(inp.get('ttm_parent'), 0)} × <span id="mv_pe">{dp['neutral']['target_pe']}</span>x)</span></div>
+  <div>参考价 <b id="mv_ps">{_f(pt.get('neutral'))}</b> 元</div>
+  <div>对市值: <span id="mv_dev">{dev_html(mkt['neutral'])}</span></div>
+  <div>对现价: <span id="mv_ps_dev">{price_dev_html(pt.get('neutral'))}</span></div>
+  <p class="muted">可比=同申万三级行业市值前三(剔亏损,排除自身后取Top3);口径为TTM实际,非研报的2026E预测</p>
+  </div>
+  <div class="vright">{peers_html}</div>
+  </div></div>
 <div class="valcard{' na' if na else ''}"><h3>DCF 现金流折现{'(不适用)' if na else ''}<span class="muted"> · 含敏感性矩阵</span></h3>
   <div class="slider">折现率WACC <input type="range" id="v_r" min="5" max="15" step="0.1" value="{dp['neutral']['r']*100}" oninput="recalcValuation()"{d_dis}> <span id="v_r_v">{dp['neutral']['r']*100:.1f}%</span></div>
   <div class="slider">永续增长 <input type="range" id="v_g2" min="0" max="5" step="0.1" value="{dp['neutral']['g2']*100}" oninput="recalcValuation()"{d_dis}> <span id="v_g2_v">{dp['neutral']['g2']*100:.1f}%</span></div>

@@ -332,7 +332,7 @@ def fetch_peers(code: str, board_level: str, top_n: int = 3) -> list:
     按总市值取 TopN;ulist 批量一次拉行情(f2现价/f9动态PE/f20总市值,均×100缩放)。
     返回 [{code,name,price,pe,mcap}](仅TopN可比,不含自身);失败返回 []。"""
     if not board_level:
-        return []
+        return {"peers": [], "self": None}
     try:
         q = urllib.parse.urlencode({
             "reportName": "RPT_F10_BASIC_ORGINFO",
@@ -348,10 +348,10 @@ def fetch_peers(code: str, board_level: str, top_n: int = 3) -> list:
     me = code.strip()
     rows = [x for x in rows if x.get("SECURITY_CODE") and x["SECURITY_CODE"] != me]
     if not rows:
-        return []
+        return {"peers": [], "self": None}
     secids = ",".join(("1." if x["SECURITY_CODE"].startswith(("6", "9")) else "0.") + x["SECURITY_CODE"]
                       for x in rows)
-    peers = []
+    peers, self_rec = [], None
     d = _http_json(f"https://push2.eastmoney.com/api/qt/ulist.np/get?secids={secids}"
                    f"&fields=f12,f14,f2,f9,f20") or {}
     diff = (d.get("data") or {}).get("diff") or []
@@ -361,11 +361,13 @@ def fetch_peers(code: str, board_level: str, top_n: int = 3) -> list:
         pe, mcap = x.get("f9"), x.get("f20")
         if not isinstance(pe, (int, float)) or not isinstance(mcap, (int, float)):
             continue
-        if pe <= 0 or str(x.get("f12")) == me:      # 剔除亏损与自身
-            continue
-        peers.append({"code": str(x.get("f12")), "name": x.get("f14"),
-                      "price": round((x.get("f2") or 0) / 100, 2),
-                      "pe": round(pe / 100, 2), "mcap": round(mcap / 1e8, 1)})
+        rec = {"code": str(x.get("f12")), "name": x.get("f14"),
+               "price": round((x.get("f2") or 0) / 100, 2),
+               "pe": round(pe / 100, 2), "mcap": round(mcap / 1e8, 1)}
+        if str(x.get("f12")) == me:
+            self_rec = rec                                 # 自身(同源同口径)
+        elif pe > 0:                                       # 可比剔亏损
+            peers.append(rec)
     if not peers:
         # push2 窗口期兜底:腾讯逐股(复用 fetch_quote 第四级;PE为TTM口径,与ulist动态PE微差)
         for x in rows:
@@ -375,8 +377,13 @@ def fetch_peers(code: str, board_level: str, top_n: int = 3) -> list:
             peers.append({"code": x["SECURITY_CODE"], "name": tq.get("name") or x["SECURITY_NAME_ABBR"],
                           "price": tq.get("price"), "pe": tq.get("pe_ttm"),
                           "mcap": tq.get("market_cap")})
+        if self_rec is None:
+            tq = _quote_tx(me)
+            if tq and tq.get("pe_ttm"):
+                self_rec = {"code": me, "name": tq.get("name"), "price": tq.get("price"),
+                            "pe": tq.get("pe_ttm"), "mcap": tq.get("market_cap")}
     peers.sort(key=lambda x: -(x["mcap"] or 0))
-    return peers[:top_n]
+    return {"peers": peers[:top_n], "self": self_rec}
 
 
 def fetch_dividend(code: str) -> list:
