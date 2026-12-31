@@ -86,6 +86,12 @@ details[open] summary{border-left:3px solid #1651bb}
 #modal .box{background:#fff;border-radius:10px;padding:18px;max-width:560px;width:92%;max-height:86vh;overflow:auto}
 #chart{width:100%;height:240px}
 footer{color:#86909c;font-size:12px;text-align:center;padding:10px 0 24px}
+/* v2.6 DCF敏感性矩阵 + 可比表 */
+.sens{width:100%;font-size:11.5px;margin-top:8px}
+.sens th,.sens td{padding:2px 3px}
+.sens td.on{background:#1651bb;color:#fff;font-weight:700}
+.peers{width:100%;font-size:12px;margin-top:6px}
+.peers tr:nth-child(even){background:#f7f8fa}
 """
 
 
@@ -413,7 +419,7 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
     sec2 = f"""<div class="card"><h2>③ 体检卡 <span class="sub">五步动线 + 难看解压 + 增长五引擎</span></h2>
 {sd_html}{steps}{ph_html}{eng_html}{adv_html}</div>"""
 
-    # ── ③ 估值区 ──
+    # ── ③ 估值区(v2.6:标尺置顶/合并PE卡带可比/DCF敏感性矩阵/清算垫后) ──
     cyc = inp.get("cyclic_warning")
     warn = '<div class="warnbar">⚠ 强周期标的:经营现金流波动大,TTM FCF 基数失真,DCF 仅供参考(《手把手》:DCF 只适合稳定自由现金流企业)</div>' if cyc else ""
     dp = val["default_params"]
@@ -421,22 +427,18 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
     dcn = val["methods"]["dcf"]["note"]
     d_n = dres.get("neutral") or {}
     lres = val["methods"]["liquidation"]["results"]
-    mkt = val["methods"]["market_value"]["targets"]
-    ep = val["methods"]["eps_pe"]
+    mkt_m = val["methods"]["market_value"]
+    mkt = mkt_m["targets"]
+    pt = mkt_m.get("price_targets") or {}
+    peers = mkt_m.get("peers") or []
+    avg_pe = mkt_m.get("peer_avg_pe")
     cap = inp.get("market_cap")
-    # 标尺图例的"不出点"提示(本标的状态不随滑杆变:FCF≤0 恒不适用,清算为负恒为负)
     legend_skip = []
     if not dres:
         legend_skip.append("DCF 不适用(FCF≤0)不出点")
     if (lres["neutral"].get("liquidation_value") or 0) <= 0:
         legend_skip.append("清算价值为负不出点")
     legend_note = f'<span class="muted">(本标的:{"、".join(legend_skip)})</span>' if legend_skip else ""
-    # EPS×PE 卡初始偏离徽标(滑杆联动在 JS recalcValuation)
-    _ref = (ep.get("targets") or {}).get("neutral")
-    _pr = q.get("price")
-    epp_dev = ("--" if not (_ref and _pr) else
-               (f'<b class="green">现价低于该档 {abs((_pr / _ref - 1) * 100):.0f}%</b>' if _pr < _ref
-                else f'<b class="red">现价高于该档 {(_pr / _ref - 1) * 100:.0f}%</b>'))
 
     def dev_html(v):
         if v is None or not cap:
@@ -445,31 +447,49 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
         return (f'当前市值 <b>{_f(cap, 0)}亿</b> → '
                 f'<b class="{"green" if pct < 0 else "red"}">{"低估" if pct < 0 else "高估"} {abs(pct):.0f}%</b>')
 
-    na = not dres                                   # DCF 不适用(FCF≤0):卡片置灰+控件禁用+输出标"不适用"
+    def price_dev_html(ref):
+        _pr = q.get("price")
+        if ref is None or not _pr:
+            return "--"
+        pct = (_pr / ref - 1) * 100
+        return (f'现价 {_f(_pr)} → '
+                f'<b class="{"green" if pct < 0 else "red"}">低于该档 {abs(pct):.0f}%</b>' if pct < 0
+                else f'<b class="red">高于该档 {pct:.0f}%</b>')
+
+    peer_rows = "".join(
+        f'<tr><td>{x["name"]}({x["code"]})</td><td>{_f(x.get("price"))}</td><td>{_f(x.get("pe"),1)}</td><td>{_f(x.get("mcap"),0)}</td></tr>'
+        for x in peers)
+    peers_html = (f'<table class="peers"><tr><th>可比公司(同申万三级·市值Top3)</th><th>现价</th><th>PE(动)</th><th>市值(亿)</th></tr>{peer_rows}'
+                  f'<tr><td><b>平均 PE</b></td><td colspan="3"><b>{_f(avg_pe,1)}x</b> <span class="muted">(目标PE滑杆的市场锚)</span></td></tr>'
+                  f'<tr><td><b>本标的</b></td><td>{_f(q.get("price"))}</td><td><b>{_f(q.get("pe_ttm"),1)}</b> <span class="muted">PE(TTM)</span></td><td>{_f(cap,0)}</td></tr></table>'
+                  if peers else '<div class="muted" style="padding:6px 0">可比公司数据不可得(行情源窗口期),下次重跑恢复;目标PE可参考卡头 PE(TTM) 自行设定</div>')
+
+    na = not dres
     d_dis = " disabled" if na else ""
     d_out = lambda v: ("不适用" if na else _f(v))
-    sec3 = f"""<div class="card"><h2>④ 估值 <span class="sub">《手把手教你读财报》四法 · 滑杆实时重算(前后端同公式)</span></h2>
-{warn}<div class="valgrid">
-<div class="valcard{' na' if na else ''}"><h3>DCF 现金流折现{'(不适用)' if na else ''}</h3>
-  <div class="slider">折现率 <input type="range" id="v_r" min="5" max="15" step="0.5" value="{dp['neutral']['r']*100}" oninput="recalcValuation()"{d_dis}> <span id="v_r_v">{dp['neutral']['r']*100:.1f}%</span></div>
-  <div class="slider">永续增长 <input type="range" id="v_g2" min="0" max="5" step="0.5" value="{dp['neutral']['g2']*100}" oninput="recalcValuation()"{d_dis}> <span id="v_g2_v">{dp['neutral']['g2']*100:.1f}%</span></div>
+    sec3 = f"""<div class="card"><h2>④ 估值 <span class="sub">《手把手教你读财报》· 标尺置顶 · 滑杆实时重算(前后端同公式)</span></h2>
+{warn}<div class="ruler" id="ruler"></div>
+<div class="muted" style="margin-bottom:10px">图例:<b>■黑竖线=当前市值(市场事实,不随滑杆变)</b> | <span style="color:#e02e2e">●PE目标</span> <span style="color:#1651bb">●DCF</span> <span style="color:#0a8f4e">●清算</span>(彩点=当前假设下的价值,随滑杆/档位移动) | 黑线在彩点右侧=高估,左侧=低估;估值是区间不是点,假设敏感性比单值重要。{legend_note}</div>
+<div class="valgrid">
+<div class="valcard"><h3>股市价值(可比PE)<span class="muted"> · 合并EPS×PE</span></h3>
+  <div class="slider">目标PE <input type="range" id="v_pe" min="5" max="60" step="1" value="{dp['neutral']['target_pe']}" oninput="recalcValuation()"> <span id="v_pe_v">{dp['neutral']['target_pe']}x</span></div>
+  <div>目标市值 <span class="bigval" id="mv_v">{_f(mkt['neutral'], 0)}</span> 亿 <span class="muted">(TTM归母{_fmt_big(inp.get('ttm_parent'), 0)} × <span id="mv_pe">{dp['neutral']['target_pe']}</span>x)</span> | 参考价 <b id="mv_ps">{_f(pt.get('neutral'))}</b> 元</div>
+  <div>对市值: <span id="mv_dev">{dev_html(mkt['neutral'])}</span><br>对现价: <span id="mv_ps_dev">{price_dev_html(pt.get('neutral'))}</span></div>
+  {peers_html}
+  <p class="muted">可比=同申万三级行业市值前三(动态PE,剔亏损,排除自身);口径为TTM实际,非研报的2026E预测</p></div>
+<div class="valcard{' na' if na else ''}"><h3>DCF 现金流折现{'(不适用)' if na else ''}<span class="muted"> · 含敏感性矩阵</span></h3>
+  <div class="slider">折现率WACC <input type="range" id="v_r" min="5" max="15" step="0.1" value="{dp['neutral']['r']*100}" oninput="recalcValuation()"{d_dis}> <span id="v_r_v">{dp['neutral']['r']*100:.1f}%</span></div>
+  <div class="slider">永续增长 <input type="range" id="v_g2" min="0" max="5" step="0.1" value="{dp['neutral']['g2']*100}" oninput="recalcValuation()"{d_dis}> <span id="v_g2_v">{dp['neutral']['g2']*100:.1f}%</span></div>
   <div class="btns"><button class="btn" onclick="setTier('pessimistic',this)"{d_dis}>悲观</button><button class="btn on" onclick="setTier('neutral',this)"{d_dis}>中性</button><button class="btn" onclick="setTier('optimistic',this)"{d_dis}>乐观</button></div>
   <div>EV <b id="dcf_ev">{d_out(d_n.get('ev'))}</b> → 股权 <b id="dcf_eq">{d_out(d_n.get('equity'))}</b> → 每股 <b id="dcf_ps">{d_out(d_n.get('per_share'))}</b>元<br>对市值: <span id="dcf_dev">{"—" if na else dev_html(d_n.get('equity'))}</span></div>
+  <div id="sens"></div>
   <p class="muted">{dcn}</p></div>
 <div class="valcard"><h3>清算价值</h3>
   <div class="slider">折扣缩放 <input type="range" id="v_liq" min="50" max="120" step="5" value="100" oninput="recalcValuation()"> <span id="v_liq_v">100%</span></div>
   <div>变现合计 <b id="liq_g">{_f(lres['neutral']['gross'])}</b> − 负债 {_f(lres['neutral']['liabilities'])} → <b id="liq_v">{_f(lres['neutral']['liquidation_value'])}</b> → 每股 <b id="liq_ps">{_f(lres['neutral']['per_share'])}</b>元</div>
-  <p class="muted">折扣表:货币100% 应收80% 存货50% 固定/在建40% 无形30% 商誉0%</p></div>
-<div class="valcard"><h3>股市价值(可比PE)</h3>
-  <div class="slider">目标PE <input type="range" id="v_pe" min="5" max="60" step="1" value="{dp['neutral']['target_pe']}" oninput="recalcValuation()"> <span id="v_pe_v">{dp['neutral']['target_pe']}x</span></div>
-  <div>目标市值 <span class="bigval" id="mv_v">{_f(mkt['neutral'], 0)}</span> 亿 <span class="muted">(= TTM归母{_fmt_big(inp.get('ttm_parent'), 0)} × <span id="mv_pe">{dp['neutral']['target_pe']}</span>x,随滑杆变)</span><br>
-  <span id="mv_dev">{dev_html(mkt['neutral'])}</span></div></div>
-<div class="valcard"><h3>EPS × PE</h3>
-  <div>TTM EPS <b>{_f(ep.get('ttm_eps'))}</b>元 × 目标PE(联动左卡) = 参考价 <b id="epp_v">{_f(ep['targets']['neutral'])}</b>元 vs 现价 {_f(q.get('price'))}元<br><span id="epp_dev">{epp_dev}</span></div>
-  <p class="muted">股价=EPS×PE;参考价=该PE档下的合理价,与现价的偏差即市场对该档的偏离</p></div>
-</div>
-<div class="ruler" id="ruler"></div>
-<div class="muted">图例:<b>■黑竖线=当前市值(市场事实,不随滑杆变)</b> | <span style="color:#e02e2e">●PE目标</span> <span style="color:#1651bb">●DCF</span> <span style="color:#0a8f4e">●清算</span>(彩点=当前假设下的价值,随滑杆/档位移动) | 黑线在彩点右侧=高估,左侧=低估;估值是区间不是点,假设敏感性比单值重要。{legend_note}</div></div>"""
+  <p class="muted">折扣表:货币100% 应收80% 存货50% 固定/在建40% 无形30% 商誉0%;地板价,对照市值看安全垫</p></div>
+</div></div>"""
+
 
     # ── ④ 纵向对比矩阵 ──
     v21 = report.get("v21") or {}
@@ -621,17 +641,30 @@ document.getElementById('dcf_dev').innerHTML=dev==null?'--':(dev<0?'<b class="gr
 const L=liqJS(sc);document.getElementById('liq_g').textContent=fm(L.gross);
 document.getElementById('liq_v').textContent=fm(L.val);
 document.getElementById('liq_ps').textContent=IN.total_shares?(L.val/IN.total_shares).toFixed(2):'--';
-/* 股市价值 */
+/* 股市价值(合并卡):目标市值+参考价(=市值/股本,与原EPS×PE同源)+双口径偏离 */
 const mv=IN.ttm_parent*pe;document.getElementById('mv_pe').textContent=pe;
 document.getElementById('mv_v').textContent=fm(mv);
 const md=IN.market_cap?(IN.market_cap/mv-1)*100:null;
 document.getElementById('mv_dev').innerHTML=md==null?'--':(md<0?'<b class="green">低估 '+Math.abs(md).toFixed(0)+'%</b>':'<b class="red">高估 '+md.toFixed(0)+'%</b>');
-/* EPS×PE 偏离:现价(=市值/股本) vs 参考价,口径同股市价值卡 */
-document.getElementById('epp_v').textContent=IN.total_shares?((IN.ttm_parent/IN.total_shares)*pe).toFixed(2):'--';
-const pr=IN.total_shares&&IN.market_cap?IN.market_cap/IN.total_shares:null,ref=IN.total_shares?(IN.ttm_parent/IN.total_shares)*pe:null;
-const ed=pr&&ref?((pr/ref)-1)*100:null;
-document.getElementById('epp_dev').innerHTML=ed==null?'--':(ed<0?'<b class="green">现价低于该档 '+Math.abs(ed).toFixed(0)+'%</b>':'<b class="red">现价高于该档 '+ed.toFixed(0)+'%</b>');
+const mps=IN.total_shares?mv/IN.total_shares:null;
+document.getElementById('mv_ps').textContent=mps==null?'--':mps.toFixed(2);
+const pr=IN.total_shares&&IN.market_cap?IN.market_cap/IN.total_shares:null;
+const ed=pr&&mps?((pr/mps)-1)*100:null;
+document.getElementById('mv_ps_dev').innerHTML=ed==null?'--':(ed<0?'<b class="green">低于该档 '+Math.abs(ed).toFixed(0)+'%</b>':'<b class="red">高于该档 '+ed.toFixed(0)+'%</b>');
+renderSens();
 drawRuler(mv,L.val,d?d.ev-(IN.int_debt||0)+(IN.monetary_funds||0):null);}
+/* v2.6 DCF敏感性矩阵(WACC×永续g,研报式):每格实时按当前档位g₁重算,滑杆r/g2=高亮格定位 */
+function renderSens(){const el=document.getElementById('sens');const M=D.valuation.dcf_matrix;
+if(!el)return;
+if(!M){el.innerHTML='<div class="muted" style="padding:4px 0">敏感性矩阵:FCF≤0 不适用</div>';return;}
+const r=(+document.getElementById('v_r').value)/100,g2=(+document.getElementById('v_g2').value)/100;
+const cells=M.g2.map(g=>M.wacc.map(w=>{const d0=dcfJS(IN.ttm_fcf,DP[TIER].g1,5,g,w);
+return (d0&&IN.total_shares)?(d0.ev-(IN.int_debt||0)+(IN.monetary_funds||0))/IN.total_shares:null;}));
+let bi=-1,bj=-1,bd=1e9;
+M.g2.forEach((g,i)=>M.wacc.forEach((w,j)=>{const d0=Math.abs(g-g2)+Math.abs(w-r);if(d0<bd){bd=d0;bi=i;bj=j;}}));
+let h='<table class="sens"><tr><th>每股(元) WACC→</th>'+M.wacc.map(w=>'<th>'+(w*100).toFixed(2)+'%</th>').join('')+'</tr>';
+M.g2.forEach((g,i)=>{h+='<tr><th>永续'+(g*100).toFixed(1)+'%</th>'+cells[i].map((c,j)=>'<td class="'+((i===bi&&j===bj)?'on':'')+'">'+((c==null||!isFinite(c))?'--':c.toFixed(1))+'</td>').join('')+'</tr>';});
+h+='</table>';el.innerHTML=h;}
 function drawRuler(mv,liq,dcfEq){const el=document.getElementById('ruler');const vals=[mv,liq,dcfEq,IN.market_cap].filter(x=>x&&x>0);
 if(!vals.length){el.innerHTML='';return;}const lo=Math.min(...vals)*0.9,hi=Math.max(...vals)*1.1;
 const pos=x=>((x-lo)/(hi-lo)*100).toFixed(1);let h='';

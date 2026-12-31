@@ -868,6 +868,10 @@ def build_valuation(doc: dict) -> dict:
     cyclic = bool(mean and std / abs(mean) > 0.8)
     market_cap = q.get("market_cap") or (total_shares and q.get("price") and round(total_shares * q["price"], 2))
 
+    # v2.6 DCF 敏感性矩阵(WACC×永续g,研报式;前端滑杆移动=矩阵高亮格移动)
+    SENS_WACC = [0.0723, 0.0773, 0.0823, 0.0873, 0.0923]
+    SENS_G2 = [0.01, 0.015, 0.02, 0.025, 0.03, 0.035]
+
     dcf_res = {}
     dcf_note = "两段式:5年显性+永续;股权价值=EV−有息负债+货币资金(简化)"
     if ttm_fcf is not None and ttm_fcf > 0:
@@ -880,6 +884,18 @@ def build_valuation(doc: dict) -> dict:
         # 《手把手》:DCF 只适合能持续产生自由现金流的稳定企业;FCF≤0(重资产扩张/预收模式)硬算会得荒谬值
         fcf_txt = f"{ttm_fcf:.1f}" if isinstance(ttm_fcf, (int, float)) else "--"
         dcf_note = f"TTM FCF={fcf_txt}亿≤0(扩张期/重资产/预收模式),DCF 不适用——《手把手》:DCF 只适合稳定自由现金流企业,请参考清算/股市价值法"
+    dcf_matrix = None
+    if ttm_fcf is not None and ttm_fcf > 0:
+        cells = []
+        for g2 in SENS_G2:
+            row = []
+            for r_ in SENS_WACC:
+                dd = dcf(ttm_fcf, DEFAULT_PARAMS["neutral"]["g1"], 5, g2, r_)
+                eq = (dd["ev"] or 0) - int_debt + (b0.get("monetary_funds") or 0)
+                row.append(round(eq / total_shares, 2) if total_shares and dd["ev"] is not None else None)
+            cells.append(row)
+        dcf_matrix = {"wacc": SENS_WACC, "g2": SENS_G2, "cells": cells,
+                      "note": "每股价值=两段式DCF(中性档g₁);WACC×永续g,滑杆移动即在此表定位"}
     liq_res = {tier: liquidation(b0, total_shares, p["liq_scale"]) for tier, p in DEFAULT_PARAMS.items()}
     ttm_eps = round(ttm_parent / total_shares, 4) if total_shares and ttm_parent is not None else None
 
@@ -900,11 +916,20 @@ def build_valuation(doc: dict) -> dict:
                        "note": "参考价=TTM EPS×目标PE;当前价对照"},
             "dcf": {"results": dcf_res, "note": dcf_note},
             "liquidation": {"results": liq_res, "note": "逐资产折扣变现−全部负债;商誉按0计"},
-            "market_value": {"targets": {t: round(ttm_parent * p["target_pe"], 2) if ttm_parent is not None else None
-                                          for t, p in DEFAULT_PARAMS.items()},
-                             "note": "目标市值=TTM归母×目标PE(股市价值法)"},
+            "market_value": {
+                "targets": {t: round(ttm_parent * p["target_pe"], 2) if ttm_parent is not None else None
+                            for t, p in DEFAULT_PARAMS.items()},
+                # v2.6 合并卡:EPS×PE 并入(参考价=目标市值/股本,同源消除两卡口径差)
+                "price_targets": {t: round(ttm_parent * p["target_pe"] / total_shares, 2)
+                                  if ttm_parent is not None and total_shares else None
+                                  for t, p in DEFAULT_PARAMS.items()},
+                "peers": doc.get("peers") or [],
+                "peer_avg_pe": round(sum(x["pe"] for x in (doc.get("peers") or [])) / len(doc["peers"]), 2)
+                              if doc.get("peers") else None,
+                "note": "目标市值=TTM归母×目标PE;参考价=目标市值/股本(原EPS×PE并入);可比=同申万三级行业市值前三(动态PE,剔亏损)"},
         },
         "default_params": DEFAULT_PARAMS,
+        "dcf_matrix": dcf_matrix,      # v2.6 敏感性矩阵(WACC×永续g;FCF≤0 为 None)
         "liq_discount": LIQ_DISCOUNT,  # JS 清算滑杆重算用(与 Python 同表)
     }
 

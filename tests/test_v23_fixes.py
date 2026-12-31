@@ -302,3 +302,35 @@ def test_v25_detail_tab_uses_ytd_call_site():
              "values": [50.0], "yoy": [111.7], "ytd": 120.0, "ytd_yoy": 111.7}]
     html = rp._detail_tab(rows, "inc")
     assert "120.00" in html and "50.00" not in html      # 呈现YTD而非单季
+
+
+# ── 11. v2.6 估值区改版 ──
+
+def test_v26_market_value_merged_with_peers_and_price():
+    from compute import build_valuation
+    doc = json.load(open(Path(__file__).parent / "fixtures" / "minimal_doc.json"))
+    doc["peers"] = [{"code": "000001", "name": "可比A", "price": 10.0, "pe": 20.0, "mcap": 100.0},
+                    {"code": "000002", "name": "可比B", "price": 5.0, "pe": 30.0, "mcap": 50.0},
+                    {"code": "000003", "name": "可比C", "price": 8.0, "pe": 40.0, "mcap": 30.0}]
+    v = build_valuation(doc)["methods"]["market_value"]
+    assert v["peer_avg_pe"] == 30.0
+    # 参考价=目标市值/股本(与EPS×PE同源): fixture TTM归母25.27×20/10=50.5(中性档)
+    assert abs(v["price_targets"]["neutral"] - v["targets"]["neutral"] / 10.0) < 0.01
+
+
+def test_v26_dcf_sens_matrix():
+    from compute import build_valuation
+    doc = json.load(open(Path(__file__).parent / "fixtures" / "minimal_doc.json"))
+    m = build_valuation(doc).get("dcf_matrix")
+    assert m and len(m["g2"]) == 6 and len(m["wacc"]) == 5
+    assert all(len(r) == 5 for r in m["cells"])
+    # 中心格(2.5%, 8.23%)应与手算 dcf 一致量级(FCF=10.55,中性g1)
+    assert m["cells"][3][2] > 0
+
+
+def test_v26_render_layout():
+    import render as rp
+    src = Path(rp.__file__).read_text(encoding="utf-8")
+    assert 'id="ruler"></div>' in src and src.index('id="ruler"') < src.index('<div class="valgrid')
+    assert "EPS × PE</h3>" not in src                     # 独立卡已并入
+    assert "renderSens" in src and "mv_ps_dev" in src     # 矩阵渲染+双口径偏离

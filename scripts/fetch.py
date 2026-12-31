@@ -291,9 +291,92 @@ def fetch_orginfo(code: str) -> dict:
             rows = ((json.loads(resp.read().decode("utf-8")) or {}).get("result") or {}).get("data") or []
         r = rows[0] if rows else {}
         emp = r.get("EMP_NUM")
-        return {"emp_num": emp if isinstance(emp, (int, float)) else None}
+        return {"emp_num": emp if isinstance(emp, (int, float)) else None,
+                "board_level": r.get("BOARD_NAME_LEVEL") or None}   # 申万三级(可比公司选择口径)
     except Exception:
         return {}
+
+
+def _http_json(url: str, timeout: int = 12):
+    """push2 系通用 GET:主机镜像轮询(91.push2/push2delay 同路径,族内成熟方案)×https/http,
+    末级 curl 兜底;push2 对 urllib 有指纹级间歇拒绝且存在全节点窗口期,失败 None。"""
+    import subprocess
+    mirrors = []
+    for host in ("push2", "91.push2", "push2delay"):
+        mirrors.append(url.replace("push2.eastmoney.com", f"{host}.eastmoney.com"))
+    tried = []
+    for u in mirrors:
+        for scheme in ("https", "http"):
+            cu = u.replace("https://", scheme + "://", 1) if u.startswith("https://") else u.replace("http://", scheme + "://", 1)
+            if cu in tried:
+                continue
+            tried.append(cu)
+            try:
+                req = urllib.request.Request(cu, headers=HEADERS)
+                with urllib.request.urlopen(req, timeout=timeout) as r:
+                    return json.loads(r.read().decode("utf-8"))
+            except Exception:
+                continue
+    for cu in tried[:6]:
+        try:
+            raw = subprocess.check_output(["curl", "-s", "-m", "10", cu],
+                                          stderr=subprocess.DEVNULL, timeout=15).decode("utf-8", "ignore")
+            return json.loads(raw)
+        except Exception:
+            continue
+    return None
+
+
+def fetch_peers(code: str, board_level: str, top_n: int = 3) -> list:
+    """可比公司:同申万三级行业(BOARD_NAME_LEVEL)成分,排除自身/剔除亏损(动态PE≤0),
+    按总市值取 TopN;ulist 批量一次拉行情(f2现价/f9动态PE/f20总市值,均×100缩放)。
+    返回 [{code,name,price,pe,mcap}](仅TopN可比,不含自身);失败返回 []。"""
+    if not board_level:
+        return []
+    try:
+        q = urllib.parse.urlencode({
+            "reportName": "RPT_F10_BASIC_ORGINFO",
+            "columns": "SECUCODE,SECURITY_CODE,SECURITY_NAME_ABBR",
+            "filter": f'(BOARD_NAME_LEVEL="{board_level}")',
+            "pageNumber": 1, "pageSize": 100,
+        }, quote_via=urllib.parse.quote)
+        req = urllib.request.Request(f"{BASE}?{q}", headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=15) as r:
+            rows = ((json.loads(r.read().decode("utf-8")) or {}).get("result") or {}).get("data") or []
+    except Exception:
+        return []
+    me = code.strip()
+    rows = [x for x in rows if x.get("SECURITY_CODE") and x["SECURITY_CODE"] != me]
+    if not rows:
+        return []
+    secids = ",".join(("1." if x["SECURITY_CODE"].startswith(("6", "9")) else "0.") + x["SECURITY_CODE"]
+                      for x in rows)
+    peers = []
+    d = _http_json(f"https://push2.eastmoney.com/api/qt/ulist.np/get?secids={secids}"
+                   f"&fields=f12,f14,f2,f9,f20") or {}
+    diff = (d.get("data") or {}).get("diff") or []
+    if isinstance(diff, dict):
+        diff = list(diff.values())
+    for x in diff:
+        pe, mcap = x.get("f9"), x.get("f20")
+        if not isinstance(pe, (int, float)) or not isinstance(mcap, (int, float)):
+            continue
+        if pe <= 0 or str(x.get("f12")) == me:      # 剔除亏损与自身
+            continue
+        peers.append({"code": str(x.get("f12")), "name": x.get("f14"),
+                      "price": round((x.get("f2") or 0) / 100, 2),
+                      "pe": round(pe / 100, 2), "mcap": round(mcap / 1e8, 1)})
+    if not peers:
+        # push2 窗口期兜底:腾讯逐股(复用 fetch_quote 第四级;PE为TTM口径,与ulist动态PE微差)
+        for x in rows:
+            tq = _quote_tx(x["SECURITY_CODE"])
+            if not tq or not tq.get("pe_ttm") or (tq["pe_ttm"] or 0) <= 0:
+                continue
+            peers.append({"code": x["SECURITY_CODE"], "name": tq.get("name") or x["SECURITY_NAME_ABBR"],
+                          "price": tq.get("price"), "pe": tq.get("pe_ttm"),
+                          "mcap": tq.get("market_cap")})
+    peers.sort(key=lambda x: -(x["mcap"] or 0))
+    return peers[:top_n]
 
 
 def fetch_dividend(code: str) -> list:
@@ -435,7 +518,8 @@ def fetch_all(code: str) -> dict:
     doc["meta"]["quote"] = fetch_quote(code)  # 行情失败返回{},不进 errors
     doc["mainind"] = fetch_mainindicators(code)  # 主要指标(官方口径现成值)
     doc["dividend"] = fetch_dividend(code)        # 分红明细(股息率/分红率原料)
-    doc["orginfo"] = fetch_orginfo(code)          # 公司概况(员工人数→人均指标)
+    doc["orginfo"] = fetch_orginfo(code)          # 公司概况(员工人数/申万三级行业)
+    doc["peers"] = fetch_peers(code, (doc["orginfo"] or {}).get("board_level") or "")  # 可比公司(同行业市值Top3)
     doc["meta"]["errors"] = errors
     return doc
 
