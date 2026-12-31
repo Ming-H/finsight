@@ -482,7 +482,7 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
   <div>目标市值 <span class="bigval" id="mv_v">{_f(mkt['neutral'], 0)}</span> 亿 <span class="muted">(归母 <span id="mv_np">{np0:.1f}</span>亿 × <span id="mv_pe">{dp['neutral']['target_pe']}</span>x)</span></div>
   <div>参考价 <b id="mv_ps">{_f(pt.get('neutral'))}</b> 元</div>
   <div><span id="mv_dev">{dev_html(mkt['neutral'])}</span></div>
-  <p class="muted">可比=同申万三级行业、剔除自身与亏损(PE≤0)后的市值前三;口径为TTM实际,非研报的2026E预测</p>
+  <p class="muted">可比=同申万三级行业、剔除自身/亏损(PE≤0)/微利(PE>300)后的市值前三,加本标的共4家平均;口径为TTM实际,非研报的2026E预测</p>
   </div>
   <div class="vright">{peers_html}</div>
   </div></div>

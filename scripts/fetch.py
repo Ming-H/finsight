@@ -366,13 +366,13 @@ def fetch_peers(code: str, board_level: str, top_n: int = 3) -> list:
                "pe": round(pe / 100, 2), "mcap": round(mcap / 1e8, 1)}
         if str(x.get("f12")) == me:
             self_rec = rec                                 # 自身(同源同口径)
-        elif pe > 0:                                       # 可比剔亏损
+        elif 0 < pe <= 300:                                # 可比剔亏损与微利(PE>300 无估值意义,v2.7.2)
             peers.append(rec)
     if not peers:
         # push2 窗口期兜底:腾讯逐股(复用 fetch_quote 第四级;PE为TTM口径,与ulist动态PE微差)
         for x in rows:
             tq = _quote_tx(x["SECURITY_CODE"])
-            if not tq or not tq.get("pe_ttm") or (tq["pe_ttm"] or 0) <= 0:
+            if not tq or not tq.get("pe_ttm") or not (0 < (tq["pe_ttm"] or 0) <= 300):
                 continue
             peers.append({"code": x["SECURITY_CODE"], "name": tq.get("name") or x["SECURITY_NAME_ABBR"],
                           "price": tq.get("price"), "pe": tq.get("pe_ttm"),

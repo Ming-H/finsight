@@ -335,3 +335,15 @@ def test_v26_render_layout():
     assert 'id="ruler"></div>' in src and src.index('id="ruler"') < src.index('<div class="valgrid')
     assert "EPS × PE</h3>" not in src                     # 独立卡已并入
     assert "renderSens" in src and "mv_ps_dev" not in src # 矩阵渲染+偏离去冗余(v2.6.2单行)
+
+
+def test_v272_peer_filter_tiny_profit():
+    # v2.7.2 微利剔除:PE>300 穿透"剔亏损"筛子污染平均(实测中国海防 21483x)
+    from compute import build_valuation
+    doc = json.load(open(Path(__file__).parent / "fixtures" / "minimal_doc.json"))
+    doc["peers"] = {"peers": [{"code": "000001", "name": "正常A", "pe": 20.0, "price": 10.0, "mcap": 100.0},
+                              {"code": "000002", "name": "微利B", "pe": 21483.6, "price": 15.0, "mcap": 108.0},
+                              {"code": "000003", "name": "正常C", "pe": 27.6, "price": 5.0, "mcap": 89.0}],
+                    "self": {"code": "999999", "name": "自身", "pe": 22.5, "price": 10.0, "mcap": 200.0}}
+    v = build_valuation(doc)["methods"]["market_value"]
+    assert v["peer_avg_pe"] == round((20.0 + 27.6 + 22.5) / 3, 2)   # 微利B被fetch层剔除,不入平均

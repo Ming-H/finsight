@@ -925,12 +925,15 @@ def build_valuation(doc: dict) -> dict:
                                   for t, p in DEFAULT_PARAMS.items()},
                 "peers": (doc.get("peers") or {}).get("peers") or [],
                 "peer_self": (doc.get("peers") or {}).get("self"),
-                # v2.6.1 平均PE含本标的(用户定规): (Σ可比 + 自身) / (N+1),同源同口径
-                "peer_avg_pe": round((sum(x["pe"] for x in ((doc.get("peers") or {}).get("peers") or []))
-                                      + (((doc.get("peers") or {}).get("self") or {}).get("pe") or 0))
-                                     / (len(((doc.get("peers") or {}).get("peers") or [])) + 1), 2)
-                              if (doc.get("peers") or {}).get("peers") else None,
-                "note": "目标市值=TTM归母×目标PE;参考价=目标市值/股本(原EPS×PE并入);可比=同申万三级行业市值前三(动态PE,剔亏损)"},
+                # v2.6.1 平均PE含本标的(用户定规):(Σ可比+自身)/(N+1),同源同口径;
+                # v2.7.2 防污染:漏网微利(如21483x,穿透fetch层剔亏筛)不入平均,自身微利同滤
+                "peer_avg_pe": (lambda pv: round(sum(pv) / len(pv), 2) if pv else None)(
+                    [x["pe"] for x in ((doc.get("peers") or {}).get("peers") or [])
+                     if isinstance(x.get("pe"), (int, float)) and 0 < x["pe"] <= 300]
+                    + ([((doc.get("peers") or {}).get("self") or {}).get("pe")]
+                       if isinstance(((doc.get("peers") or {}).get("self") or {}).get("pe"), (int, float))
+                       and 0 < ((doc.get("peers") or {}).get("self") or {})["pe"] <= 300 else [])),
+                "note": "目标市值=TTM归母×目标PE;参考价=目标市值/股本(原EPS×PE并入);可比=同申万三级行业市值前三"},
         },
         "default_params": DEFAULT_PARAMS,
         "dcf_matrix": dcf_matrix,      # v2.6 敏感性矩阵(WACC×永续g;FCF≤0 为 None)
