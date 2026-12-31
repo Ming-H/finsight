@@ -450,15 +450,6 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
         return (f'当前市值 <b>{_f(cap, 0)}亿</b> → '
                 f'<b class="{"green" if pct < 0 else "red"}">{"低估" if pct < 0 else "高估"} {abs(pct):.0f}%</b>')
 
-    def price_dev_html(ref):
-        _pr = q.get("price")
-        if ref is None or not _pr:
-            return "--"
-        pct = (_pr / ref - 1) * 100
-        return (f'现价 {_f(_pr)} → '
-                f'<b class="{"green" if pct < 0 else "red"}">低于该档 {abs(pct):.0f}%</b>' if pct < 0
-                else f'<b class="red">高于该档 {pct:.0f}%</b>')
-
     peer_rows = "".join(
         f'<tr><td>{x["name"]}({x["code"]})</td><td>{_f(x.get("price"))}</td><td>{_f(x.get("pe"),1)}</td><td>{_f(x.get("mcap"),0)}</td></tr>'
         for x in peers)
@@ -481,8 +472,7 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
   <div class="slider">目标PE <input type="range" id="v_pe" min="5" max="60" step="1" value="{dp['neutral']['target_pe']}" oninput="recalcValuation()"> <span id="v_pe_v">{dp['neutral']['target_pe']}x</span></div>
   <div>目标市值 <span class="bigval" id="mv_v">{_f(mkt['neutral'], 0)}</span> 亿 <span class="muted">(TTM归母{_fmt_big(inp.get('ttm_parent'), 0)} × <span id="mv_pe">{dp['neutral']['target_pe']}</span>x)</span></div>
   <div>参考价 <b id="mv_ps">{_f(pt.get('neutral'))}</b> 元</div>
-  <div>对市值: <span id="mv_dev">{dev_html(mkt['neutral'])}</span></div>
-  <div>对现价: <span id="mv_ps_dev">{price_dev_html(pt.get('neutral'))}</span></div>
+  <div><span id="mv_dev">{dev_html(mkt['neutral'])}</span></div>
   <p class="muted">可比=同申万三级行业市值前三(剔亏损,排除自身后取Top3);口径为TTM实际,非研报的2026E预测</p>
   </div>
   <div class="vright">{peers_html}</div>
@@ -656,11 +646,8 @@ const mv=IN.ttm_parent*pe;document.getElementById('mv_pe').textContent=pe;
 document.getElementById('mv_v').textContent=fm(mv);
 const md=IN.market_cap?(IN.market_cap/mv-1)*100:null;
 document.getElementById('mv_dev').innerHTML=md==null?'--':(md<0?'<b class="green">低估 '+Math.abs(md).toFixed(0)+'%</b>':'<b class="red">高估 '+md.toFixed(0)+'%</b>');
-const mps=IN.total_shares?mv/IN.total_shares:null;
+const mps=IN.total_shares?mv/IN.total_shares:null;   // 参考价(市值/股本,与原EPS×PE同源)
 document.getElementById('mv_ps').textContent=mps==null?'--':mps.toFixed(2);
-const pr=IN.total_shares&&IN.market_cap?IN.market_cap/IN.total_shares:null;
-const ed=pr&&mps?((pr/mps)-1)*100:null;
-document.getElementById('mv_ps_dev').innerHTML=ed==null?'--':(ed<0?'<b class="green">低于该档 '+Math.abs(ed).toFixed(0)+'%</b>':'<b class="red">高于该档 '+ed.toFixed(0)+'%</b>');
 renderSens();
 drawRuler(mv,L.val,d?d.ev-(IN.int_debt||0)+(IN.monetary_funds||0):null);}
 /* v2.6 DCF敏感性矩阵(WACC×永续g,研报式):每格实时按当前档位g₁重算,滑杆r/g2=高亮格定位 */

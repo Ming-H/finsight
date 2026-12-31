@@ -334,4 +334,4 @@ def test_v26_render_layout():
     src = Path(rp.__file__).read_text(encoding="utf-8")
     assert 'id="ruler"></div>' in src and src.index('id="ruler"') < src.index('<div class="valgrid')
     assert "EPS × PE</h3>" not in src                     # 独立卡已并入
-    assert "renderSens" in src and "mv_ps_dev" in src     # 矩阵渲染+双口径偏离
+    assert "renderSens" in src and "mv_ps_dev" not in src # 矩阵渲染+偏离去冗余(v2.6.2单行)
