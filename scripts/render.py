@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""three-sheets render · v2 单文件 HTML 交互速读卡(零外部依赖,ECharts 内嵌离线可开)
+"""finxray render · v2 单文件 HTML 交互速读卡(零外部依赖,ECharts 内嵌离线可开)
 
     from render import render_html
     html = render_html(report_json)   # str, 双击即开
@@ -461,8 +461,11 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
 
     _np0 = inp.get("ttm_parent") or 0.0
     np0 = round(_np0, 1)
-    np_max = max(int(_np0 * 3), 50) if _np0 else 50
-    np_step = 1 if _np0 < 300 else 5
+    # v2.6.5 用户定规:起点=TTM向下取整到10的倍数(如66.73→60),终点=起点×5(60~300)
+    _np_min = max(int(_np0 // 10) * 10, 1) if _np0 else 1
+    np_min = _np_min
+    np_max = _np_min * 5
+    np_step = 10 if _np_min >= 200 else (5 if _np_min >= 50 else 1)
 
     na = not dres
     d_dis = " disabled" if na else ""
@@ -474,7 +477,7 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
 <div class="valcard"><h3>股市价值(可比PE)<span class="muted"> · 合并EPS×PE</span></h3>
   <div class="vsplit">
   <div class="vleft">
-  <div class="slider">归母净利润 <input type="range" id="v_np" min="0" max="{np_max}" step="{np_step}" value="{np0:.1f}" oninput="recalcValuation()"> <span id="v_np_v">{np0:.1f}亿</span> <span class="muted">TTM实际,可调假设</span></div>
+  <div class="slider">归母净利润 <input type="range" id="v_np" min="{np_min}" max="{np_max}" step="{np_step}" value="{np0:.1f}" oninput="recalcValuation()"> <span id="v_np_v">{np0:.1f}亿</span> <span class="muted">({np_min}~{np_max}亿)</span></div>
   <div class="slider">目标PE <input type="range" id="v_pe" min="5" max="60" step="1" value="{dp['neutral']['target_pe']}" oninput="recalcValuation()"> <span id="v_pe_v">{dp['neutral']['target_pe']}x</span></div>
   <div>目标市值 <span class="bigval" id="mv_v">{_f(mkt['neutral'], 0)}</span> 亿 <span class="muted">(归母 <span id="mv_np">{np0:.1f}</span>亿 × <span id="mv_pe">{dp['neutral']['target_pe']}</span>x)</span></div>
   <div>参考价 <b id="mv_ps">{_f(pt.get('neutral'))}</b> 元</div>

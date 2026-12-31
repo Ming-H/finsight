@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""three-sheets fetch · 东财 F10 三接口取数(免费/无鉴权/无额度)
+"""finxray fetch · 东财 F10 三接口取数(免费/无鉴权/无额度)
 
 一次拉近 12 个报告期(v2.3:8→12,近4季的单季同比基数全覆盖,最老一季不再'--'),输出统一 JSON(单位:亿元)。
 字段映射契约见 ../references/field-checklist.md(字段名 2026-12-03 多标的实测核对)。

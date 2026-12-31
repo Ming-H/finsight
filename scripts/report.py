@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""three-sheets report · 一键 HTML 交互速读卡(产出到飞书)
+"""finxray report · 一键 HTML 交互速读卡(产出到飞书)
 
     python3 report.py --code 603268             # 取数→计算→渲染→上传飞书→打印链接→删本地html
     python3 report.py --code 603268 --no-open   # 不打开浏览器
