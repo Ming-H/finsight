@@ -160,10 +160,12 @@ def test_cell_color_uses_yoy_not_qoq():
     html = render._cell(row, 0)
     assert 'class="clickable u3"' in html        # 同比改善→红(最深档)
     assert "+181.0%" in html                      # 小字显示同比
-    # 成本类(direction=-1):同比大涨=恶化=绿
+    # 成本类(direction=-1):同比大涨=恶化=绿(需注入营收基准——v2.3.5起相对判据)
     row2 = {"key": "operate_cost", "name": "成本", "unit": "亿", "direction": -1,
             "values": [100.0], "yoy": [150.0], "qoq": [5.0]}
+    render._REV_YOY = [50.0]   # 营收+50%,成本+150%远超营收→绿
     assert 'class="clickable d3"' in render._cell(row2, 0)
+    render._REV_YOY = []
     # 同比缺失(源缺)→不染色、小字'--';环比有值也不再用作判据
     row3 = {"key": "x", "name": "x", "unit": "亿", "direction": 1,
             "values": [10.0], "yoy": [None], "qoq": [50.0]}
@@ -347,3 +349,33 @@ def test_v272_peer_filter_tiny_profit():
                     "self": {"code": "999999", "name": "自身", "pe": 22.5, "price": 10.0, "mcap": 200.0}}
     v = build_valuation(doc)["methods"]["market_value"]
     assert v["peer_avg_pe"] == round((20.0 + 27.6 + 22.5) / 3, 2)   # 微利B被fetch层剔除,不入平均
+
+
+# ── 12. v3.0 学习模式:字段释义 ──
+
+def test_v30_glossary_coverage_1q():
+    """①区三表全科目:词典覆盖的字段才可点击;核心科目必须覆盖"""
+    import render as rp
+    from glossary import GLOSSARY
+    M = build_matrix(json.load(open(Path(__file__).parent / "fixtures" / "minimal_doc.json")))
+    must = {"revenue", "operate_cost", "parent_netprofit", "deduct_netprofit",
+            "monetary_funds", "short_loan", "inventory", "contract_liab", "cip", "fixed_asset",
+            "sales_cash", "operate_cash_net", "capex_cash"}
+    for sec in ("income", "balance", "cashflow"):
+        for r in M[sec]:
+            html = rp.gname(r)
+            if r["key"] in GLOSSARY:
+                assert 'onclick="gloss(' in html, f'{r["key"]} 应可点击'
+    assert must <= set(GLOSSARY), f"核心科目缺词典: {must - set(GLOSSARY)}"
+
+
+def test_v30_gloss_render():
+    import render as rp
+    src = Path(rp.__file__).read_text(encoding="utf-8")
+    assert "function gloss(" in src and "id='gmodal'" in src or 'id="gmodal"' in src  # 弹卡+JS(gmodal在f-string中)
+    assert "gloss('kpi_pe')" in src and "gloss('v_wacc')" in src # KPI+估值术语接入
+    # report.json 注入词典
+    import compute
+    doc = json.load(open(Path(__file__).parent / "fixtures" / "minimal_doc.json"))
+    rep = compute.build_report(doc)
+    assert "glossary" in rep and "revenue" in rep["glossary"]

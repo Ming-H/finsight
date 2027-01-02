@@ -945,6 +945,7 @@ def build_valuation(doc: dict) -> dict:
 
 def build_report(doc: dict) -> dict:
     """v2 完整报告 JSON(render.py 的唯一输入)。"""
+    from glossary import GLOSSARY
     calc = build_calc(doc)
     matrix = build_matrix(doc)
     name = (doc.get("meta", {}).get("quote") or {}).get("name") \
@@ -968,6 +969,7 @@ def build_report(doc: dict) -> dict:
         "dividend_raw": doc.get("dividend", [])[:8],
         "shoubashou": build_shoubashou(doc),
         "valuation": build_valuation(doc),
+        "glossary": GLOSSARY,   # v3.0 学习模式:字段词典(渲染层释义卡用)
         "health_card": {
             "score_sheet": calc["score_sheet"],
             "cash_check": calc["cash_check"],

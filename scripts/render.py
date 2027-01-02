@@ -7,6 +7,8 @@
 import json
 from pathlib import Path
 
+from glossary import GLOSSARY
+
 ASSETS = Path(__file__).parent / "assets"
 
 # ══════════════ CSS ══════════════
@@ -94,7 +96,23 @@ footer{color:#86909c;font-size:12px;text-align:center;padding:10px 0 24px}
 .sens td.on{background:#1651bb;color:#fff;font-weight:700}
 .peers{width:100%;font-size:12px;margin-top:6px}
 .peers tr:nth-child(even){background:#f7f8fa}
+/* v3.0 学习模式:字段名释义 */
+.gl{border-bottom:1px dotted #86909c;cursor:help}
+.gl:hover{color:#1651bb;border-bottom-color:#1651bb}
+#gmodal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:center;justify-content:center;z-index:120}
+#gmodal .box{background:#fff;border-radius:10px;padding:16px 18px;max-width:480px;width:88%;box-shadow:0 4px 20px rgba(0,0,0,.18)}
+#gmodal h3{font-size:15px;margin:0 0 8px;color:#0f2440}
+#gmodal .gd{font-size:13px;margin:4px 0}
+#gmodal .gv{margin-top:10px;padding:8px 10px;background:#f0f5ff;border-radius:6px;font-size:13px}
 """
+
+
+def gname(row):
+    """字段名包裹为可点击释义入口(有词典才可点,v3.0学习模式);与点数值下钻分离"""
+    k = row.get("key", "")
+    if k in GLOSSARY:
+        return f'<span class="gl" onclick="gloss(\'{k}\')">{row["name"]}</span>'
+    return row["name"]
 
 
 def _f(v, nd=2):
@@ -194,13 +212,13 @@ def _matrix_table(rows, quarters):
     body = []
     for r in rows:
         cells = "".join(_cell(r, i) for i in range(len(quarters)))
-        body.append(f'<tr><td>{r["name"]}<span class="muted"> {r["unit"]}</span></td>{cells}</tr>')
+        body.append(f'<tr><td>{gname(r)}<span class="muted"> {r["unit"]}</span></td>{cells}</tr>')
     return f"<table><tr><th>指标</th>{head}</tr>{''.join(body)}</table>"
 
 
 def _matrix_table_t(rows, quarters):
     """转置矩阵:行=季度(最新在上),列=指标。≤8项小组专用,复用 _cell 保色块/下钻/同比小字不变"""
-    head = "".join(f'<th class="tname">{r["name"]}</th>' for r in rows)
+    head = "".join(f'<th class="tname">{gname(r)}</th>' for r in rows)
     body = []
     for qi, q in enumerate(quarters):
         cells = "".join(_cell(r, qi) for r in rows)
@@ -252,7 +270,7 @@ def _detail_tab(tbl_rows, title):
     4季全空的科目(半年频附注/未披露)折叠为"无数据科目"收起块,不占扫读视线"""
 
     def _col(sub):
-        body = [f'<tr><td>{r["name"]}</td>{_cell_ytd(r)}</tr>' for r in sub]
+        body = [f'<tr><td>{gname(r)}</td>{_cell_ytd(r)}</tr>' for r in sub]
         return f'<table>{"".join(body)}</table>'
 
     has_data = [r for r in tbl_rows if any(v is not None for v in r["values"])]
@@ -314,12 +332,12 @@ def render_html(report: dict) -> str:
     head = f"""<h1>{m['name']}({m['code']}) · 三张表速读</h1>
 <div class="muted">最新报告期 <b>{m['latest_period']} {m.get('latest_report_type','')}</b>(披露 {m.get('notice_date','--')}) · 单位:亿元(每股指标为元) · 数据:东方财富F10/push2 · 生成 {gen}</div>
 <div class="headrow">
-<span class="kpi">现价 <b class="red">{_f(q.get('price'))}</b></span>
-<span class="kpi">总市值 <b>{_fmt_big(inp.get('market_cap'))}</b></span>
-<span class="kpi">PE(TTM) <b>{_f(pe,1)}</b></span>
-<span class="kpi">PB <b>{_f(q.get('pb'),1)}</b></span>
-<span class="kpi">TTM归母 <b>{_fmt_big(inp.get('ttm_parent'))}</b></span>
-<span class="kpi">TTM自由现金流 <b class="{fcf_cls}">{_fmt_big(inp.get('ttm_fcf'))}</b></span>
+<span class="kpi" onclick="gloss('kpi_price')">现价 <b class="red">{_f(q.get('price'))}</b></span>
+<span class="kpi" onclick="gloss('kpi_mcap')">总市值 <b>{_fmt_big(inp.get('market_cap'))}</b></span>
+<span class="kpi" onclick="gloss('kpi_pe')">PE(TTM) <b>{_f(pe,1)}</b></span>
+<span class="kpi" onclick="gloss('kpi_pb')">PB <b>{_f(q.get('pb'),1)}</b></span>
+<span class="kpi" onclick="gloss('kpi_ttm_parent')">TTM归母 <b>{_fmt_big(inp.get('ttm_parent'))}</b></span>
+<span class="kpi" onclick="gloss('kpi_ttm_fcf')">TTM自由现金流 <b class="{fcf_cls}">{_fmt_big(inp.get('ttm_fcf'))}</b></span>
 </div>{qwarn}"""
 
     # ── ① 当季详读 Tab ──
@@ -477,8 +495,8 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
 <div class="valcard"><h3>股市价值(可比PE)<span class="muted"> · 合并EPS×PE</span></h3>
   <div class="vsplit">
   <div class="vleft">
-  <div class="slider">归母净利润 <input type="range" id="v_np" min="{np_min}" max="{np_max}" step="{np_step}" value="{np0:.1f}" oninput="recalcValuation()"> <span id="v_np_v">{np0:.1f}亿</span> <span class="muted">({np_min}~{np_max}亿)</span></div>
-  <div class="slider">目标PE <input type="range" id="v_pe" min="5" max="60" step="1" value="{dp['neutral']['target_pe']}" oninput="recalcValuation()"> <span id="v_pe_v">{dp['neutral']['target_pe']}x</span></div>
+  <div class="slider"><span class="gl" onclick="gloss('v_np')">归母净利润</span> <input type="range" id="v_np" min="{np_min}" max="{np_max}" step="{np_step}" value="{np0:.1f}" oninput="recalcValuation()"> <span id="v_np_v">{np0:.1f}亿</span> <span class="muted">({np_min}~{np_max}亿)</span></div>
+  <div class="slider"><span class="gl" onclick="gloss('v_target_pe')">目标PE</span> <input type="range" id="v_pe" min="5" max="60" step="1" value="{dp['neutral']['target_pe']}" oninput="recalcValuation()"> <span id="v_pe_v">{dp['neutral']['target_pe']}x</span></div>
   <div>目标市值 <span class="bigval" id="mv_v">{_f(mkt['neutral'], 0)}</span> 亿 <span class="muted">(归母 <span id="mv_np">{np0:.1f}</span>亿 × <span id="mv_pe">{dp['neutral']['target_pe']}</span>x)</span></div>
   <div>参考价 <b id="mv_ps">{_f(pt.get('neutral'))}</b> 元</div>
   <div><span id="mv_dev">{dev_html(mkt['neutral'])}</span></div>
@@ -487,14 +505,14 @@ CCC {_f(adv.get('ccc_days'),1)}天 | FCF(前三季累计) {_f(adv.get('fcf_yi'))
   <div class="vright">{peers_html}</div>
   </div></div>
 <div class="valcard{' na' if na else ''}"><h3>DCF 现金流折现{'(不适用)' if na else ''}<span class="muted"> · 含敏感性矩阵</span></h3>
-  <div class="slider">折现率WACC <input type="range" id="v_r" min="5" max="15" step="0.1" value="{dp['neutral']['r']*100}" oninput="recalcValuation()"{d_dis}> <span id="v_r_v">{dp['neutral']['r']*100:.1f}%</span></div>
-  <div class="slider">永续增长 <input type="range" id="v_g2" min="0" max="5" step="0.1" value="{dp['neutral']['g2']*100}" oninput="recalcValuation()"{d_dis}> <span id="v_g2_v">{dp['neutral']['g2']*100:.1f}%</span></div>
+  <div class="slider"><span class="gl" onclick="gloss('v_wacc')">折现率WACC</span> <input type="range" id="v_r" min="5" max="15" step="0.1" value="{dp['neutral']['r']*100}" oninput="recalcValuation()"{d_dis}> <span id="v_r_v">{dp['neutral']['r']*100:.1f}%</span></div>
+  <div class="slider"><span class="gl" onclick="gloss('v_g2')">永续增长</span> <input type="range" id="v_g2" min="0" max="5" step="0.1" value="{dp['neutral']['g2']*100}" oninput="recalcValuation()"{d_dis}> <span id="v_g2_v">{dp['neutral']['g2']*100:.1f}%</span></div>
   <div class="btns"><button class="btn" onclick="setTier('pessimistic',this)"{d_dis}>悲观</button><button class="btn on" onclick="setTier('neutral',this)"{d_dis}>中性</button><button class="btn" onclick="setTier('optimistic',this)"{d_dis}>乐观</button></div>
   <div>EV <b id="dcf_ev">{d_out(d_n.get('ev'))}</b> → 股权 <b id="dcf_eq">{d_out(d_n.get('equity'))}</b> → 每股 <b id="dcf_ps">{d_out(d_n.get('per_share'))}</b>元<br>对市值: <span id="dcf_dev">{"—" if na else dev_html(d_n.get('equity'))}</span></div>
   <div id="sens"></div>
   <p class="muted">{dcn}</p></div>
 <div class="valcard"><h3>清算价值</h3>
-  <div class="slider">折扣缩放 <input type="range" id="v_liq" min="50" max="120" step="5" value="100" oninput="recalcValuation()"> <span id="v_liq_v">100%</span></div>
+  <div class="slider"><span class="gl" onclick="gloss('v_liq')">折扣缩放</span> <input type="range" id="v_liq" min="50" max="120" step="5" value="100" oninput="recalcValuation()"> <span id="v_liq_v">100%</span></div>
   <div>变现合计 <b id="liq_g">{_f(lres['neutral']['gross'])}</b> − 负债 {_f(lres['neutral']['liabilities'])} → <b id="liq_v">{_f(lres['neutral']['liquidation_value'])}</b> → 每股 <b id="liq_ps">{_f(lres['neutral']['per_share'])}</b>元</div>
   <p class="muted">折扣表:货币100% 应收80% 存货50% 固定/在建40% 无形30% 商誉0%;地板价,对照市值看安全垫</p></div>
 </div></div>"""
@@ -613,6 +631,18 @@ CUR.chart.setOption({grid:{left:56,right:hasY?52:16,top:30,bottom:28},
 xAxis:{type:'category',data:qs},yAxis:yAx,series,
 legend:{top:0,itemWidth:14,itemHeight:9},tooltip:{trigger:'axis'}});}
 document.getElementById('modal').onclick=e=>{if(e.target.id==='modal'){e.target.style.display='none';if(CUR.chart){CUR.chart.dispose();CUR.chart=null;}}};
+/* v3.0 学习模式:字段释义卡(点字段名=学含义,点数值格=看走势,两不干扰) */
+function gloss(k){const g=(D.glossary||{})[k];if(!g)return;
+const row=findRow(k);
+let cur='';
+if(row){const v=row.values&&row.values[0];const u=row.unit||'';
+cur='本标的当前值: '+(v===null||v===undefined?'--':(u==='%'?v+'%':(u==='×'?v+'×':v)))+(row.name?' ('+row.name+')':'');}
+document.getElementById('g-title').textContent=(row&&row.name)?row.name:k;
+document.getElementById('g-def').innerHTML='<b>是什么</b> '+(g.d||'');
+document.getElementById('g-read').innerHTML='<b>怎么读</b> '+(g.r||'');
+document.getElementById('g-val').innerHTML=cur||'页头指标(全卡通用)';
+document.getElementById('gmodal').style.display='flex';}
+document.getElementById('gmodal').onclick=e=>{if(e.target.id==='gmodal')e.target.style.display='none';};
 /* ── 估值重算(与 compute.py 同公式) ── */
 const P=D.valuation,IN=P.inputs,DP=P.default_params;
 function dcfJS(fcf0,g1,years,g2,r){if(!(fcf0>0)||r<=g2)return null;
@@ -692,6 +722,7 @@ recalcValuation();
 <style>{CSS}</style></head><body><div class="wrap">
 {cdn_note}{head}{sec1}{sec4}{sec2}{sec3}{foot}
 </div>
+<div id="gmodal"><div class="box"><h3 id="g-title"></h3><div class="gd" id="g-def"></div><div class="gd" id="g-read"></div><div class="gv" id="g-val"></div></div></div>
 <div id="modal"><div class="box"><h2 id="m-title"></h2><div id="chart"></div>
 <table id="m-tbl"></table><p class="muted" id="m-attr"></p></div></div>
 <script id="DATA" type="application/json">{data_json}</script>
